@@ -5,6 +5,7 @@ import Network from './network';
 import Sensor from './sensors';
 import ExitPoll from './exitpoll';
 import DynamicObject from './dynamicobject';
+import Clips from './clips';
 import FPSTracker, { FPSMetrics } from './utils/Framerate';
 import HMDOrientationTracker, { OrientationData } from './utils/HMDOrientation';
 import Profiler from './utils/Profiler';
@@ -59,6 +60,7 @@ class C3D {
   public sensor: Sensor;
   public exitpoll: ExitPoll;
   public dynamicObject: DynamicObject;
+  public clips: Clips;
   public fpsTracker: FPSTracker;
   public adapterManagesFPS: boolean = false;
   public renderer: any;    // Supports multiple engines (Three, Babylon, WLE) without shared interfaces
@@ -104,6 +106,7 @@ class C3D {
     this.sensor = new Sensor(this.core);
     this.exitpoll = new ExitPoll(this.core, this.customEvent);
     this.dynamicObject = new DynamicObject(this.core, this.customEvent);
+    this.clips = new Clips(this.core);
     this.fpsTracker = new FPSTracker(); 
     this.renderer = renderer; 
     this.boundaryTracker = new BoundaryTracker(self);
@@ -402,6 +405,7 @@ class C3D {
       props['Reason'] = "User exited the application";
 
       this.customEvent.send('c3d.sessionEnd', endPos, props);
+      this.clips.endOpenClips();
 
       this.sendData()
         .then(res => {
@@ -415,6 +419,7 @@ class C3D {
           this.customEvent.endSession();
           this.sensor.endSession();
           this.dynamicObject.endSession();
+          this.clips.endSession();
 
           resolve(res);
         })
@@ -494,8 +499,9 @@ class C3D {
       const gaze = this.gaze.sendData();
       const sensor = this.sensor.sendData();
       const dynamicObject = this.dynamicObject.sendData();
+      const clips = this.clips.sendData();
 
-      Promise.all([custom, gaze, sensor, dynamicObject])
+      Promise.all([custom, gaze, sensor, dynamicObject, clips])
         .then(() => resolve(200))
         .catch(err => reject(err));
     });

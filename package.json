@@ -130,6 +130,7 @@
     "@wonderlandengine/api": ">=1.0.0",
     "babylonjs": ">=5.0.0",
     "babylonjs-serializers": ">=5.0.0",
+    "capnp-es": "0.0.17",
     "cross-env": "^7.0.3",
     "dotenv": "^17.4.2",
     "gl-matrix": "^3.4.3",

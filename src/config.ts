@@ -19,6 +19,8 @@ export interface Settings {
     dynamicDataLimit?: number;
     customEventBatchSize?: number;
     gazeBatchSize?: number;
+    /** Finished clips to hold before sending them; at most 10,000 go in one part. */
+    clipsBatchSize?: number;
     /** Seconds between automatic sends; 0 or negative disables. */
     automaticSendInterval?: number;
     GazeInterval?: number;
@@ -40,6 +42,7 @@ class Config {
     public dynamicDataLimit: number;
     public customEventBatchSize: number;
     public gazeBatchSize: number;
+    public clipsBatchSize: number;
     public automaticSendInterval: number;
     public GazeInterval: number;
     public allSceneData: SceneConfig[];
@@ -64,6 +67,7 @@ class Config {
         this.gazeTrackingSource = 'webxr';
         this.customEventBatchSize = 256;
         this.gazeBatchSize = 256;
+        this.clipsBatchSize = 256;
         this.automaticSendInterval = 10;
         this.GazeInterval = 0.1; 
         this.allSceneData = [];
@@ -91,7 +95,7 @@ class Config {
         const keys: (keyof Settings)[] = [
             'SDKVersion', 'networkHost', 'APIKey', 'networkVersion',
             'sensorDataLimit', 'dynamicDataLimit', 'customEventBatchSize',
-            'gazeBatchSize', 'automaticSendInterval', 'GazeInterval', 'HMDType', 'allSceneData', 'gazeTrackingSource',
+            'gazeBatchSize', 'clipsBatchSize', 'automaticSendInterval', 'GazeInterval', 'HMDType', 'allSceneData', 'gazeTrackingSource',
             'fallbackController'
         ];
 

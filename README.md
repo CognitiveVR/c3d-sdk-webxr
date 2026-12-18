@@ -93,6 +93,44 @@ c3d.setDeviceProperty('AppEngine', 'YourEngineName');
 c3d.setDeviceProperty('AppEngineVersion', '1.0.0');
 ```
 
+### Clips
+
+A clip is a named, tagged time range in a session, such as one attempt at a task. Clips show up in Session Replay, in clip queries and through the Clips API, marked as sent by the SDK. Start a clip and end it later, or send a finished one in one call:
+
+```js
+// Starts now; returns the clip's id (a UUID unless you pass clipId).
+const clipId = c3d.clips.startClip({
+  title: 'Pick up the box',
+  tags: ['pick', 'needs review'],
+  startPosition: [0.2, 1.1, -0.4],
+  properties: { attempt: 1 },
+});
+
+// Ends it now. Title and tags given here replace the ones given to startClip; properties are merged.
+c3d.clips.endClip(clipId, { endPosition: [0.5, 1.0, -0.6], properties: { succeeded: true } });
+
+// A finished clip, from times you already have.
+c3d.clips.sendClip({
+  startTimeSeconds: c3d.getSessionTimestamp() + 12.5,
+  endTimeSeconds: c3d.getSessionTimestamp() + 20,
+  title: 'Second attempt',
+});
+```
+
+* **Units.** Times are epoch seconds, as `getSessionTimestamp()` gives (`Date.now() / 1000`). Positions are `[x, y, z]` in meters, in the same coordinates you give `customEvent.send`.
+* **Send gaze or events too.** A session that sends only clips is never processed, so its clips never show up. A session that records gaze or sends custom events is enough.
+* **When they show up.** After the session is processed: once it has been quiet for about a minute (normally after it ends), plus a minute or two.
+* **Tags are tag titles.** A title that matches one of the project's clip tag types, ignoring case, takes that type's spelling. Any other title is stored as sent. Sending tags never creates a tag type.
+* **Ids.** Each clip's id is unique in the session and never reused. Pass your own `clipId` (1 to 64 of `A-Z a-z 0-9 . _ : -`) to put your own meaning in it.
+* **Limits.** The SDK checks the platform's rules before it sends anything, and throws an error whose `name` is `ClipValidationError`, naming the argument:
+  * a clip ends at least 0.5 seconds after it starts;
+  * a title has at most 120 characters, and is never empty or only whitespace;
+  * at most 20 tags, each 1 to 40 characters, not starting or ending with whitespace;
+  * at most 50 properties: text, a number or `true`/`false`, keys up to 128 bytes, text up to 256 bytes. Numbers are sent as 32-bit floats;
+  * at most 10,000 clips per session.
+* **Sending.** Ended clips are held and sent with the other data: every `automaticSendInterval` seconds, on `sendData()`, and when `clipsBatchSize` (default 256) have ended. After a server error (500 or 503), a timeout or a lost connection, the SDK sends the same clips again under the same ids, up to 5 times. Clips the server refuses (400, 401, 404 or 413) are not sent again, and the error says why.
+* **The end of a session.** `endSession()` ends every open clip and sends it. So does the page's `pagehide` event; a hidden page sends the clips already ended. A clip still open less than 0.5 seconds after its start when the session ends is left out, with a warning.
+
 ## Documentation 
 The **[Cognitive3D WebXR SDK documentation](http://docs.cognitive3d.com/webxr/get-started/)** explains how to integrate the SDK, track user experiences, export scenes, track dynamic objects, and more.
 

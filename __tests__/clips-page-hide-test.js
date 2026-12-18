@@ -1,0 +1,98 @@
+/**
+ * @jest-environment jsdom
+ *
+ * Clips when the page goes away: pagehide ends open clips and sends them, and a hidden page sends
+ * the finished ones, both with keepalive so the request outlives the page.
+ */
+// jsdom leaves out TextEncoder, which every browser has.
+const { TextEncoder, TextDecoder } = require('util');
+Object.assign(global, { TextEncoder, TextDecoder });
+const { decodeClips } = require('../capnp/decode-clips');
+
+const scene = { sceneName: 'BasicScene', sceneId: '93f486e4-0e22-4650-946a-e64ce527f915', versionNumber: '1' };
+const NOW = Date.UTC(2026, 11, 18, 12, 0, 0);
+
+let requests;
+let current;
+
+async function startSession() {
+    let C3D;
+    jest.isolateModules(() => {
+        jest.doMock('../src/utils/environment', () => ({
+            ...jest.requireActual('../src/utils/environment'),
+            fetch: (url, options) => {
+                requests.push({ url, options });
+                return Promise.resolve({ status: 200, text: () => Promise.resolve('') });
+            },
+        }));
+        C3D = require('../src/index').default;
+    });
+    const c3d = new C3D({ config: { APIKey: 'test-key', networkHost: 'data.c3ddev.com', allSceneData: [scene], automaticSendInterval: 0 } });
+    c3d.setScene(scene.sceneName);
+    c3d.deviceId = 'device-1';
+    c3d.deviceIdPromise = null;
+    jest.spyOn(c3d.fpsTracker, 'start').mockImplementation(() => {});
+    await c3d.startSession(null);
+    current = c3d;
+    return c3d;
+}
+
+const clipRequests = () => requests.filter(({ url }) => url.includes('/capnp/clips/'));
+
+function setVisibility(state) {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+    document.dispatchEvent(new Event('visibilitychange'));
+}
+
+beforeEach(() => {
+    requests = [];
+    jest.useFakeTimers({ now: NOW });
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+});
+
+afterEach(async () => {
+    // Listeners from earlier tests stay on the shared window; a session left open would answer them.
+    current.core.isSessionActive = false;
+    jest.clearAllTimers();
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+    setVisibility('visible');
+});
+
+test('pagehide ends open clips and sends them with keepalive', async () => {
+    const c3d = await startSession();
+    const id = c3d.clips.startClip({ title: 'Open at unload' });
+    jest.advanceTimersByTime(3000);
+    window.dispatchEvent(new Event('pagehide'));
+    await jest.advanceTimersByTimeAsync(0);
+
+    const [request] = clipRequests();
+    expect(request.options.keepalive).toBe(true);
+    expect(decodeClips(request.options.body).clips).toEqual([
+        expect.objectContaining({ id, title: 'Open at unload', startMs: NOW, endMs: NOW + 3000 }),
+    ]);
+});
+
+test('a hidden page sends finished clips with keepalive and leaves open ones open', async () => {
+    const c3d = await startSession();
+    const open = c3d.clips.startClip();
+    c3d.clips.sendClip({ clipId: 'done', startTimeSeconds: NOW / 1000 - 2, endTimeSeconds: NOW / 1000 - 1 });
+    setVisibility('hidden');
+    await jest.advanceTimersByTimeAsync(0);
+
+    const [request] = clipRequests();
+    expect(request.options.keepalive).toBe(true);
+    expect(decodeClips(request.options.body).clips.map((clip) => clip.id)).toEqual(['done']);
+    jest.advanceTimersByTime(1000);
+    expect(() => c3d.clips.endClip(open)).not.toThrow();
+});
+
+test('nothing is sent on pagehide when no session is active', async () => {
+    const c3d = await startSession();
+    await c3d.endSession();
+    requests = [];
+    window.dispatchEvent(new Event('pagehide'));
+    await jest.advanceTimersByTimeAsync(0);
+    expect(clipRequests()).toHaveLength(0);
+});
