@@ -374,10 +374,10 @@ class Clips {
      * Sends the queued clips, and any part a server error, timeout or lost connection left unsent,
      * and waits for parts already on their way. Rejects while a part is not stored yet; it is
      * sent again later. A part the server refuses is dropped with a warning.
-     * keepalive (the page is going away) sends waiting parts now; final (the session is ending)
-     * waits out their retry delay and sends them.
+     * keepalive (the session is ending or the page is going away) sends every held part now,
+     * including those inside their retry delay, with keepalive while the budget allows.
      */
-    sendData(keepalive = false, final = false): Promise<number | string> {
+    sendData(keepalive = false): Promise<number | string> {
         if (!this.core.isSessionActive) {
             return Promise.resolve('Clips.sendData failed: no session active');
         }
@@ -395,13 +395,9 @@ class Clips {
         }
         const now = Date.now();
         const due = this.pending.filter(part => keepalive || part.notBeforeMilliseconds <= now);
-        let waiting = this.pending.filter(part => !keepalive && part.notBeforeMilliseconds > now);
+        const waiting = this.pending.filter(part => !keepalive && part.notBeforeMilliseconds > now);
         const earlier = Array.from(this.inFlight);
         const sends = due.map(part => this.track(part, keepalive));
-        if (final) {
-            waiting.forEach(part => sends.push(this.track(part, false, part.notBeforeMilliseconds - now)));
-            waiting = [];
-        }
         this.pending = waiting;
         return Promise.all(sends.concat(earlier))
             .then(outcomes => {
@@ -479,13 +475,10 @@ class Clips {
         });
     }
 
-    private track(part: Part, keepalive: boolean, delayMilliseconds = 0): Promise<Outcome> {
+    private track(part: Part, keepalive: boolean): Promise<Outcome> {
         const useKeepalive = keepalive && this.keepaliveBytesInFlight + part.body.length <= KEEPALIVE_MOST_BYTES;
         if (useKeepalive) { this.keepaliveBytesInFlight += part.body.length; }
-        const sent = delayMilliseconds > 0
-            ? new Promise<void>(resolve => setTimeout(resolve, delayMilliseconds)).then(() => this.sendPart(part, useKeepalive))
-            : this.sendPart(part, useKeepalive);
-        const send = sent.then(outcome => {
+        const send = this.sendPart(part, useKeepalive).then(outcome => {
             this.inFlight.delete(send);
             if (useKeepalive) { this.keepaliveBytesInFlight -= part.body.length; }
             return outcome;

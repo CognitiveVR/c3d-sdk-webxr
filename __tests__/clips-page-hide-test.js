@@ -126,6 +126,21 @@ test('keepalive bytes are given back when a send settles', async () => {
     expect(clipRequests().map(({ options }) => options.keepalive === true)).toEqual([true, true, true]);
 });
 
+test('a part endSession could not store is sent at once by pagehide', async () => {
+    const c3d = await startSession();
+    c3d.clips.sendClip({ clipId: 'late', startTimeSeconds: NOW / 1000 - 2, endTimeSeconds: NOW / 1000 - 1 });
+    respond = () => Promise.resolve({ status: 503, text: () => Promise.resolve('') });
+    await expect(c3d.endSession()).rejects.toBeDefined();
+    respond = () => Promise.resolve({ status: 200, text: () => Promise.resolve('') });
+    jest.advanceTimersByTime(1000);
+    window.dispatchEvent(new Event('pagehide'));
+    await jest.advanceTimersByTimeAsync(0);
+    const [first, second, third] = clipRequests();
+    expect(third).toBeUndefined();
+    expect(second.options.keepalive).toBe(true);
+    expect(Buffer.from(second.options.body)).toEqual(Buffer.from(first.options.body));
+});
+
 test('pagehide sends a part that is waiting out its retry delay, with keepalive', async () => {
     const c3d = await startSession();
     c3d.clips.sendClip({ clipId: 'unlucky', startTimeSeconds: NOW / 1000 - 2, endTimeSeconds: NOW / 1000 - 1 });

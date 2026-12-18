@@ -488,7 +488,7 @@ class C3D {
   }
 
    sendData(): Promise<number | string> {
-    const finalSend = this.endingSession;
+    const ending = this.endingSession;
     return new Promise((resolve, reject) => {
       if (!this.core.isSessionActive) {
         resolve("Cognitive3DAnalyticsCore::SendData failed: no session active");
@@ -504,7 +504,7 @@ class C3D {
       const gaze = this.gaze.sendData();
       const sensor = this.sensor.sendData();
       const dynamicObject = this.dynamicObject.sendData();
-      const clips = this.clips.sendData(false, finalSend);
+      const clips = this.clips.sendData(ending);
 
       Promise.all([custom, gaze, sensor, dynamicObject, clips])
         .then(() => resolve(200))

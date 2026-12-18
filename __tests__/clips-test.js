@@ -351,19 +351,21 @@ describe('resends', () => {
         expect(clipRequests()).toHaveLength(1);
     });
 
-    test('endSession inside a part\'s retry delay waits it out and sends the part', async () => {
+    test('endSession inside a part\'s retry delay sends the part at once, with keepalive', async () => {
         const c3d = await startSession();
         c3d.clips.sendClip({ clipId: 'late', startTimeSeconds: NOW_SECONDS - 1, endTimeSeconds: NOW_SECONDS });
         respond = status(503);
         await expect(c3d.clips.sendData()).rejects.toBeDefined();
         respond = ok;
         jest.advanceTimersByTime(1000);
-        const ending = c3d.endSession();
-        await jest.advanceTimersByTimeAsync(RETRY_AFTER - 1000);
-        await ending;
+        await c3d.endSession();
         expect(c3d.isSessionActive()).toBe(false);
-        expect(sentParts().map((part) => part.clips[0].id)).toEqual(['late', 'late']);
+        const [first, second] = clipRequests();
+        expect(second.options.keepalive).toBe(true);
+        expect(Buffer.from(second.options.body)).toEqual(Buffer.from(first.options.body));
+        expect(c3d.clips.inFlight.size).toBe(0);
     });
+
 
     test('a send that never settles times out even where AbortController is missing', async () => {
         const c3d = await startSession();
