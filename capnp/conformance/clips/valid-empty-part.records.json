@@ -1,0 +1,54 @@
+[ {
+  "topic" : "sessionMetadata",
+  "record" : {
+    "session_id" : "1700000000_device",
+    "scene_version_id" : 44,
+    "scene_id" : "backend-scene-1",
+    "project_id" : 22,
+    "organization_id" : 11,
+    "data_is_real_time" : true,
+    "data_is_external" : true,
+    "earliest_timestamp" : 1700000000000,
+    "latest_timestamp" : 1700000000000,
+    "type" : "clip",
+    "multiplayer_lobby_id" : null,
+    "gaze_interval_as_string" : null,
+    "user" : "device",
+    "hmd" : "quest3",
+    "friendly_name" : null
+  }
+}, {
+  "topic" : "sessionPart",
+  "record" : {
+    "session_id" : "1700000000_device",
+    "scene_version_id" : 44,
+    "scene_id" : "backend-scene-1",
+    "project_id" : 22,
+    "earliest_timestamp" : 1700000000,
+    "latest_timestamp" : 1700000000
+  }
+}, {
+  "topic" : "sessionMeta",
+  "record" : {
+    "beginTimestamp" : "1.7E9",
+    "endTimestamp" : "1.7E9",
+    "friendlyname" : null,
+    "gazeinterval" : null,
+    "geo" : {
+      "city" : "Vancouver",
+      "country" : "Canada",
+      "countryIso" : "CA",
+      "subdivision" : "British Columbia",
+      "subdivisionIso" : "BC",
+      "latitude" : 49.25,
+      "longitude" : -123.125
+    },
+    "hmdtype" : "quest3",
+    "multiplayerLobbyId" : null,
+    "partnumber" : 4,
+    "sessionid" : "1700000000_device",
+    "sessiontype" : "clip",
+    "userid" : "device",
+    "versionid" : 44
+  }
+} ]

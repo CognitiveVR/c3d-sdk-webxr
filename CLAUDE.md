@@ -47,11 +47,13 @@ Rollup inputs are defined in [rollup.config.mjs](rollup.config.mjs) (`input` map
 
 **Adapter pattern.** Engine-specific code lives *only* in [src/adapters/](src/adapters/) and [src/bundles/](src/bundles/). [src/index.ts](src/index.ts) and [src/core.ts](src/core.ts) must stay engine-agnostic — do not import `three`, `babylonjs`, `playcanvas`, or `@wonderlandengine/api` from them. Engine SDKs are declared as optional peer deps in [package.json](package.json) and marked `external` in rollup.
 
-**Feature modules.** Gaze, custom events, dynamic objects, sensors, exit poll, FPS, HMD orientation, profiler, controller tracker, controller input, boundary — each is its own class, instantiated by the `C3D` constructor. To add a new feature: add the class under [src/](src/), instantiate it in the `C3D` constructor in [src/index.ts](src/index.ts), and add a test under [__tests__/](__tests__/).
+**Feature modules.** Gaze, custom events, dynamic objects, sensors, exit poll, clips, FPS, HMD orientation, profiler, controller tracker, controller input, boundary — each is its own class, instantiated by the `C3D` constructor. To add a new feature: add the class under [src/](src/), instantiate it in the `C3D` constructor in [src/index.ts](src/index.ts), and add a test under [__tests__/](__tests__/).
 
 **Batch/flush semantics.** Gaze samples, dynamic-object snapshots, custom events, and sensor readings are batched and auto-flushed. Defaults in [settings.js](settings.js): `gazeBatchSize: 256`, `dynamicDataLimit: 512`, `customEventBatchSize: 256`, `sensorDataLimit: 512`. Do not bypass the batch queues to send data directly — it breaks payload shape and flush lifecycle.
 
 **Session lifecycle.** `setScene(sceneName)` → `startSession()` → tracking → `endSession()`. `isSessionActive` gates recording. A fresh session ID and timestamp are generated per session.
+
+**Clips are the one binary stream.** Every other stream posts JSON to `/v0/{stream}/{sceneId}`; clips post a packed Cap'n Proto `ClipsPayload` to `/v0/capnp/clips/{sceneId}`, written by the SDK's own encoder in [src/utils/capnp.ts](src/utils/capnp.ts). Do not add a Cap'n Proto runtime dependency for it. The schema, the gateway's conformance fixtures and a test-only decoder live in [capnp/](capnp/) (see its README); `capnp-es` is a devDependency and must never reach `lib/`.
 
 **WebXR reference-space fallback.** [src/utils/webxr.ts](src/utils/webxr.ts) requests `local-floor` and falls back to `local` if unavailable. Intentional — preserve this chain if touching XR init.
 

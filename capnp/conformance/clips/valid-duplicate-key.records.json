@@ -1,0 +1,82 @@
+[ {
+  "topic" : "sessionMetadata",
+  "record" : {
+    "session_id" : "1700000000_device",
+    "scene_version_id" : 44,
+    "scene_id" : "backend-scene-1",
+    "project_id" : 22,
+    "organization_id" : 11,
+    "data_is_real_time" : true,
+    "data_is_external" : true,
+    "earliest_timestamp" : 1700000000000,
+    "latest_timestamp" : 1700000000000,
+    "type" : "clip",
+    "multiplayer_lobby_id" : null,
+    "gaze_interval_as_string" : null,
+    "user" : "device",
+    "hmd" : "quest3",
+    "friendly_name" : null
+  }
+}, {
+  "topic" : "clip",
+  "record" : {
+    "organization_id" : 11,
+    "project_id" : 22,
+    "scene_id" : "backend-scene-1",
+    "scene_version_id" : 44,
+    "session_id" : "1700000000_device",
+    "part" : 4,
+    "sdk_clip_id" : "clip-1",
+    "start_ms" : 1700000001000,
+    "end_ms" : 1700000002000,
+    "title" : null,
+    "tags" : [ ],
+    "start_x" : null,
+    "start_y" : null,
+    "start_z" : null,
+    "end_x" : null,
+    "end_y" : null,
+    "end_z" : null,
+    "props_str" : {
+      "dynamicId" : "box-2"
+    },
+    "props_num" : { },
+    "props_bool" : { },
+    "data_is_real_time" : true,
+    "data_is_external" : true
+  }
+}, {
+  "topic" : "sessionPart",
+  "record" : {
+    "session_id" : "1700000000_device",
+    "scene_version_id" : 44,
+    "scene_id" : "backend-scene-1",
+    "project_id" : 22,
+    "earliest_timestamp" : 1700000000,
+    "latest_timestamp" : 1700000000
+  }
+}, {
+  "topic" : "sessionMeta",
+  "record" : {
+    "beginTimestamp" : "1.7E9",
+    "endTimestamp" : "1.7E9",
+    "friendlyname" : null,
+    "gazeinterval" : null,
+    "geo" : {
+      "city" : "Vancouver",
+      "country" : "Canada",
+      "countryIso" : "CA",
+      "subdivision" : "British Columbia",
+      "subdivisionIso" : "BC",
+      "latitude" : 49.25,
+      "longitude" : -123.125
+    },
+    "hmdtype" : "quest3",
+    "multiplayerLobbyId" : null,
+    "partnumber" : 4,
+    "sessionid" : "1700000000_device",
+    "sessiontype" : "clip",
+    "userid" : "device",
+    "versionid" : 44
+  }
+} ]
