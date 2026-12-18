@@ -56,8 +56,14 @@ interface OpenClip {
 interface Part {
     part: number;
     body: Uint8Array;
+    sceneId: string;
+    versionNumber: string;
+    session: number;
     attempts: number;
+    notBeforeMilliseconds: number;
 }
+
+type Outcome = { stored: true } | { stored: false; reason: unknown };
 
 const MOST_CLIPS_PER_PART = 10_000;
 const MOST_CLIPS_PER_SESSION = 10_000;
@@ -76,6 +82,8 @@ const ROUNDING_SECONDS = 1e-6;
 const MOST_BODY_BYTES = 16 * 1024 * 1024;
 const KEEPALIVE_MOST_BYTES = 60_000;
 const MOST_SEND_ATTEMPTS = 5;
+const RETRY_AFTER_MILLISECONDS = 5_000;
+const RETRIED_STATUSES = [408, 429, 500, 502, 503, 504];
 const ID_PATTERN = /^[A-Za-z0-9._:-]+$/;
 const WHITESPACE = /^[\s\u200b\u0000-\u001f\u007f-\u009f]$/;
 const ALL_WHITESPACE = /^[\s\u200b\u0000-\u001f\u007f-\u009f]*$/;
@@ -150,7 +158,7 @@ function checkTags(value: unknown): string[] {
     if (value.length > MOST_TAGS) {
         throw new ClipValidationError(`tags: ${value.length} entries, more than ${MOST_TAGS}`);
     }
-    return value.map((item, index) => {
+    return Array.from(value, (item, index) => {
         const name = `tags[${index}]`;
         const tag = checkText(item, name);
         if (tag.length === 0) {
@@ -182,7 +190,7 @@ function checkPosition(value: unknown, name: string): number[] | undefined {
     if (!Array.isArray(value) || value.length !== 3) {
         throw new ClipValidationError(`${name}: is not [x, y, z] in meters`);
     }
-    return value.map((item, index) => checkFloat32(item, `${name}[${index}]`));
+    return Array.from(value, (item, index) => checkFloat32(item, `${name}[${index}]`));
 }
 
 function checkProperties(value: unknown): Record<string, PropertyValue> {
@@ -194,7 +202,7 @@ function checkProperties(value: unknown): Record<string, PropertyValue> {
     if (entries.length > MOST_PROPERTIES) {
         throw new ClipValidationError(`properties: ${entries.length} entries, more than ${MOST_PROPERTIES}`);
     }
-    const checked: Record<string, PropertyValue> = {};
+    const checked: Record<string, PropertyValue> = Object.create(null);
     for (const [key, item] of entries) {
         checkText(key, 'properties key');
         const name = `properties[${shown(key)}]`;
@@ -246,6 +254,10 @@ class Clips {
     private open: Map<string, OpenClip> = new Map();
     private usedIds: Set<string> = new Set();
     private pending: Part[] = [];
+    private inFlight: Set<Promise<Outcome>> = new Set();
+    private keepaliveBytesInFlight = 0;
+    private endedAtPageHide: Set<string> = new Set();
+    private session = 0;
     private part = 1;
     public batchedClips: ClipRecord[] = [];
 
@@ -260,7 +272,8 @@ class Clips {
     }
 
     /** Starts a clip now; end it with endClip. Returns its id. Throws ClipValidationError. */
-    startClip(options: StartClipOptions = {}): string {
+    startClip(options?: StartClipOptions | null): string {
+        options = options || {};
         const title = checkTitle(options.title);
         const tags = checkTags(options.tags);
         const properties = checkProperties(options.properties);
@@ -274,8 +287,13 @@ class Clips {
      * Ends a started clip now and queues it to send. Title and tags given here replace those given
      * to startClip; properties are merged into them. Throws ClipValidationError.
      */
-    endClip(clipId: string, options: EndClipOptions = {}): void {
+    endClip(clipId: string, options?: EndClipOptions | null): void {
+        options = options || {};
         const begun = typeof clipId === 'string' ? this.open.get(clipId) : undefined;
+        if (!begun && this.endedAtPageHide.has(clipId)) {
+            console.warn(`C3D: clip ${clipId} was already ended and sent when the page was hidden`);
+            return;
+        }
         if (!begun) {
             throw new ClipValidationError(`clipId: ${String(clipId)} names no clip that was started and not ended`);
         }
@@ -344,12 +362,18 @@ class Clips {
         this.open.clear();
     }
 
-    /** Sends the queued clips, and any part a 500, 503, timeout or lost connection left unsent. */
+    /**
+     * Sends the queued clips, and any part a server error, timeout or lost connection left unsent,
+     * and waits for parts already on their way. Rejects while a part is not stored yet; it is
+     * sent again later. A part the server refuses is dropped with a warning.
+     */
     sendData(keepalive = false): Promise<number | string> {
         if (!this.core.isSessionActive) {
             return Promise.resolve('Clips.sendData failed: no session active');
         }
-        let dropped: unknown;
+        if (this.batchedClips.length > 0 && (!this.core.sceneData.sceneId || !this.core.sceneData.versionNumber)) {
+            return Promise.reject('no scene selected');
+        }
         try {
             while (this.batchedClips.length > 0) {
                 const clips = this.batchedClips.splice(0, Math.min(this.batchSize(), MOST_CLIPS_PER_PART));
@@ -357,21 +381,30 @@ class Clips {
             }
         } catch (err) {
             this.batchedClips = [];
-            dropped = err;
+            console.warn('C3D: clips were dropped', err);
         }
-        const parts = this.pending;
-        this.pending = [];
-        return Promise.all(parts.map(part => this.sendPart(part, keepalive)))
-            .then(results => {
-                const failure = dropped !== undefined ? dropped : results.find(result => result !== 200);
-                if (failure !== undefined) { throw failure; }
-                return parts.length > 0 ? 200 : 'No data to send';
+        const now = Date.now();
+        const due = this.pending.filter(part => part.notBeforeMilliseconds <= now);
+        const waiting = this.pending.filter(part => part.notBeforeMilliseconds > now);
+        this.pending = waiting;
+        const earlier = Array.from(this.inFlight);
+        const sends = due.map(part => this.track(part, keepalive));
+        return Promise.all(sends.concat(earlier))
+            .then(outcomes => {
+                const failed = outcomes.find(outcome => !outcome.stored) as { reason: unknown } | undefined;
+                if (failed) { throw failed.reason; }
+                if (waiting.length > 0) {
+                    throw `Clips: ${waiting.length} part(s) not stored yet; they will be sent again`;
+                }
+                return sends.length + earlier.length > 0 ? 200 : 'No data to send';
             });
     }
 
     endSession(): void {
+        this.session++;
         this.open.clear();
         this.usedIds.clear();
+        this.endedAtPageHide.clear();
         this.pending = [];
         this.batchedClips = [];
         this.part = 1;
@@ -421,33 +454,64 @@ class Clips {
             return;
         }
         this.part++;
-        this.pending.push({ part: header.part, body, attempts: 0 });
+        this.pending.push({
+            part: header.part,
+            body,
+            sceneId: this.core.sceneData.sceneId,
+            versionNumber: this.core.sceneData.versionNumber,
+            session: this.session,
+            attempts: 0,
+            notBeforeMilliseconds: 0,
+        });
     }
 
-    private retry(part: Part, reason: unknown): unknown {
-        part.attempts++;
+    private track(part: Part, keepalive: boolean): Promise<Outcome> {
+        const useKeepalive = keepalive && this.keepaliveBytesInFlight + part.body.length <= KEEPALIVE_MOST_BYTES;
+        if (useKeepalive) { this.keepaliveBytesInFlight += part.body.length; }
+        const send = this.sendPart(part, useKeepalive).then(outcome => {
+            this.inFlight.delete(send);
+            if (useKeepalive) { this.keepaliveBytesInFlight -= part.body.length; }
+            return outcome;
+        });
+        this.inFlight.add(send);
+        return send;
+    }
+
+    private retry(part: Part, reason: unknown, counted = true): Outcome {
+        if (part.session !== this.session) {
+            console.warn(`C3D: clips part ${part.part} of an ended session was not stored`, reason);
+            return { stored: true };
+        }
+        if (counted) {
+            part.attempts++;
+            part.notBeforeMilliseconds = Date.now() + RETRY_AFTER_MILLISECONDS;
+        }
         if (part.attempts < MOST_SEND_ATTEMPTS) {
             this.pending.push(part);
-        } else {
-            console.warn(`C3D: clips part ${part.part} was dropped after ${part.attempts} attempts`, reason);
+            return { stored: false, reason };
         }
-        return reason;
+        console.warn(`C3D: clips part ${part.part} was dropped after ${part.attempts} attempts`, reason);
+        return { stored: true };
     }
 
-    private sendPart(part: Part, keepalive: boolean): Promise<unknown> {
-        const useKeepalive = keepalive && part.body.length <= KEEPALIVE_MOST_BYTES;
-        return this.network.networkCallBinary('capnp/clips', part.body, useKeepalive)
-            .then(({ status, text }) => {
-                if (status === 200) { return 200; }
-                if (status === 0 || status === 500 || status === 503) {
-                    return this.retry(part, `Clips: part ${part.part} not stored yet (${status || text}); it will be sent again`);
+    private sendPart(part: Part, keepalive: boolean): Promise<Outcome> {
+        return this.network.networkCallBinary('capnp/clips', part.sceneId, part.versionNumber, part.body, keepalive)
+            .then(({ status, text }): Outcome => {
+                if (status === 200) { return { stored: true }; }
+                if (status === 0) {
+                    return this.retry(part, `Clips: part ${part.part} not sent (${text}); it will be sent again`, false);
                 }
-                return `Clips: part ${part.part} was refused with ${status}${text ? `: ${text}` : ''}`;
+                if (RETRIED_STATUSES.indexOf(status) !== -1) {
+                    return this.retry(part, `Clips: part ${part.part} not stored yet (${status}); it will be sent again`);
+                }
+                console.warn(`C3D: clips part ${part.part} was refused with ${status}${text ? `: ${text}` : ''}`);
+                return { stored: true };
             }, err => this.retry(part, err));
     }
 
     private onPageHide = (): void => {
         if (!this.core.isSessionActive) { return; }
+        this.open.forEach((_, id) => this.endedAtPageHide.add(id));
         this.endOpenClips();
         this.sendData(true).catch(err => console.warn('Clips.sendData failed', err));
     };

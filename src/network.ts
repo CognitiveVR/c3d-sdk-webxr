@@ -115,13 +115,13 @@ class Network {
     }
 
     /**
-     * Post a packed Cap'n Proto body to a binary session route.
+     * Post a packed Cap'n Proto body to a binary session route of the given scene version.
      * Resolves with the status and, when it is not 200, the response's text; status 0 means
      * the browser reports no connection and nothing was sent.
      */
-    networkCallBinary(suburl: string, body: Uint8Array, keepalive = false): Promise<BinaryResponse> {
+    networkCallBinary(suburl: string, sceneId: string, versionNumber: string, body: Uint8Array, keepalive = false): Promise<BinaryResponse> {
         return new Promise((resolve, reject) => {
-            if (!this.core.sceneData.sceneId || !this.core.sceneData.versionNumber) {
+            if (!sceneId || !versionNumber) {
                 reject('no scene selected');
                 return;
             }
@@ -130,7 +130,7 @@ class Network {
                 return;
             }
 
-            const path = `https://${this.core.config.networkHost}/v${this.core.config.networkVersion}/${suburl}/${this.core.sceneData.sceneId}?version=${this.core.sceneData.versionNumber}`;
+            const path = `https://${this.core.config.networkHost}/v${this.core.config.networkVersion}/${suburl}/${sceneId}?version=${versionNumber}`;
             if (this.core.config.LOG) {
                 console.log(`[C3D] Sending ${suburl} (${body.length} bytes) to ${path}`);
             }

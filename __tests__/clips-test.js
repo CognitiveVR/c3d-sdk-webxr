@@ -7,6 +7,8 @@ import path from 'path';
 import { decodeClips } from '../capnp/decode-clips';
 
 const scene = { sceneName: 'BasicScene', sceneId: '93f486e4-0e22-4650-946a-e64ce527f915', versionNumber: '1' };
+const otherScene = { sceneName: 'OtherScene', sceneId: 'b3ad7467-7ef8-43e7-93e6-6b62b3b9c52d', versionNumber: '2' };
+const RETRY_AFTER = 5000;
 const NOW = Date.UTC(2026, 11, 18, 12, 0, 0);
 const NOW_SECONDS = NOW / 1000;
 
@@ -33,7 +35,7 @@ function load() {
 
 async function startSession(config = {}) {
     const C3D = load();
-    const c3d = new C3D({ config: { APIKey: 'test-key', networkHost: 'data.c3ddev.com', allSceneData: [scene], automaticSendInterval: 0, ...config } });
+    const c3d = new C3D({ config: { APIKey: 'test-key', networkHost: 'data.c3ddev.com', allSceneData: [scene, otherScene], automaticSendInterval: 0, ...config } });
     c3d.setScene(scene.sceneName);
     c3d.deviceId = 'device-1';
     c3d.deviceIdPromise = null;
@@ -155,13 +157,30 @@ describe('sending', () => {
         expect(sentParts()[0].clips.map((clip) => clip.id)).toEqual(['early']);
     });
 
-    test('a session with no user id or device id drops its clips with a clear error', async () => {
+    test('a session with no user id or device id drops its clips with a clear warning', async () => {
         const c3d = await startSession();
         c3d.core.deviceId = '';
         c3d.clips.sendClip({ startTimeSeconds: NOW_SECONDS - 1, endTimeSeconds: NOW_SECONDS });
-        await expect(c3d.clips.sendData()).rejects.toThrow(/no user id or device id/);
+        await c3d.clips.sendData();
+        expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(/dropped/), expect.objectContaining({ message: expect.stringMatching(/no user id or device id/) }));
         expect(clipRequests()).toHaveLength(0);
         expect(c3d.clips.batchedClips).toHaveLength(0);
+    });
+
+    test('null options are the same as none', async () => {
+        const c3d = await startSession();
+        const id = c3d.clips.startClip(null);
+        jest.advanceTimersByTime(500);
+        c3d.clips.endClip(id, null);
+        await c3d.sendData();
+        expect(sentParts()[0].clips.map((clip) => clip.id)).toEqual([id]);
+    });
+
+    test('a property named __proto__ is sent like any other', async () => {
+        const c3d = await startSession();
+        c3d.clips.sendClip({ startTimeSeconds: NOW_SECONDS - 1, endTimeSeconds: NOW_SECONDS, properties: JSON.parse('{"__proto__": "kept", "other": 1}') });
+        await c3d.sendData();
+        expect(sentParts()[0].clips[0].properties).toEqual([{ key: '__proto__', value: 'kept' }, { key: 'other', value: 1 }]);
     });
 });
 
@@ -220,6 +239,7 @@ describe('resends', () => {
         respond = status(code);
         await expect(c3d.clips.sendData()).rejects.toMatch(/will be sent again/);
         respond = ok;
+        jest.advanceTimersByTime(RETRY_AFTER);
         await c3d.clips.sendData();
         const [first, second] = clipRequests();
         expect(Buffer.from(second.options.body)).toEqual(Buffer.from(first.options.body));
@@ -240,6 +260,7 @@ describe('resends', () => {
         await jest.advanceTimersByTimeAsync(30000);
         await outcome;
         respond = ok;
+        jest.advanceTimersByTime(RETRY_AFTER);
         await c3d.clips.sendData();
         const [first, second] = clipRequests();
         expect(Buffer.from(second.options.body)).toEqual(Buffer.from(first.options.body));
@@ -251,6 +272,7 @@ describe('resends', () => {
         respond = () => Promise.reject(new TypeError('Failed to fetch'));
         await expect(c3d.clips.sendData()).rejects.toThrow('Failed to fetch');
         respond = ok;
+        jest.advanceTimersByTime(RETRY_AFTER);
         await c3d.clips.sendData();
         expect(clipRequests()).toHaveLength(2);
     });
@@ -261,6 +283,7 @@ describe('resends', () => {
         respond = status(503);
         await expect(c3d.clips.sendData()).rejects.toBeDefined();
         respond = ok;
+        jest.advanceTimersByTime(RETRY_AFTER);
         c3d.clips.sendClip({ clipId: 'second', startTimeSeconds: NOW_SECONDS - 1, endTimeSeconds: NOW_SECONDS });
         await c3d.clips.sendData();
         expect(sentParts().map((part) => [part.header.part, part.clips[0].id])).toEqual([[1, 'first'], [1, 'first'], [2, 'second']]);
@@ -270,22 +293,125 @@ describe('resends', () => {
         const c3d = await startSession();
         c3d.clips.sendClip({ startTimeSeconds: NOW_SECONDS - 1, endTimeSeconds: NOW_SECONDS });
         respond = status(500);
-        for (let i = 0; i < 5; i++) {
+        for (let i = 0; i < 4; i++) {
             await expect(c3d.clips.sendData()).rejects.toBeDefined();
+            jest.advanceTimersByTime(RETRY_AFTER);
         }
+        await c3d.clips.sendData();
+        jest.advanceTimersByTime(RETRY_AFTER);
         await c3d.clips.sendData();
         expect(clipRequests()).toHaveLength(5);
         expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(/dropped after 5 attempts/), expect.anything());
     });
 
-    test.each([400, 401, 404, 413])('a %i is not sent again, and says why', async (code) => {
+    test.each([408, 429, 502, 504])('a %i from the gateway or a proxy in front of it is sent again', async (code) => {
         const c3d = await startSession();
         c3d.clips.sendClip({ startTimeSeconds: NOW_SECONDS - 1, endTimeSeconds: NOW_SECONDS });
-        respond = status(code, 'clips[0].id: must not be empty');
-        await expect(c3d.clips.sendData()).rejects.toMatch(new RegExp(`refused with ${code}: clips\\[0\\]\\.id: must not be empty`));
+        respond = status(code);
+        await expect(c3d.clips.sendData()).rejects.toMatch(/will be sent again/);
         respond = ok;
+        jest.advanceTimersByTime(RETRY_AFTER);
         await c3d.clips.sendData();
+        expect(clipRequests()).toHaveLength(2);
+    });
+
+    test.each([400, 401, 404, 413])('a %i is not sent again, says why, and does not hold up the session', async (code) => {
+        const c3d = await startSession();
+        c3d.clips.sendClip({ startTimeSeconds: NOW_SECONDS - 1, endTimeSeconds: NOW_SECONDS });
+        respond = (url) => (url.includes('/capnp/clips/') ? status(code, 'clips[0].id: must not be empty')() : ok());
+        await c3d.endSession();
+        expect(c3d.isSessionActive()).toBe(false);
+        expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`refused with ${code}: clips\\[0\\]\\.id: must not be empty`)));
         expect(clipRequests()).toHaveLength(1);
+    });
+
+    test('a part is not sent again sooner than 5 seconds after it failed, however often sendData runs', async () => {
+        const c3d = await startSession({ clipsBatchSize: 1 });
+        respond = status(503);
+        for (let i = 0; i < 6; i++) {
+            c3d.clips.sendClip({ clipId: `burst${i}`, startTimeSeconds: NOW_SECONDS - 1, endTimeSeconds: NOW_SECONDS });
+            await jest.advanceTimersByTimeAsync(100);
+        }
+        expect(clipRequests()).toHaveLength(6);
+        expect(console.warn).not.toHaveBeenCalledWith(expect.stringMatching(/dropped after/), expect.anything());
+        respond = ok;
+        jest.advanceTimersByTime(RETRY_AFTER);
+        await c3d.clips.sendData();
+        expect(new Set(sentParts().slice(6).map((part) => part.clips[0].id)).size).toBe(6);
+    });
+
+    test('while a part waits to be sent again, sendData reports it not stored and sends nothing', async () => {
+        const c3d = await startSession();
+        c3d.clips.sendClip({ startTimeSeconds: NOW_SECONDS - 1, endTimeSeconds: NOW_SECONDS });
+        respond = status(503);
+        await expect(c3d.clips.sendData()).rejects.toBeDefined();
+        respond = ok;
+        jest.advanceTimersByTime(RETRY_AFTER - 1);
+        await expect(c3d.clips.sendData()).rejects.toMatch(/1 part\(s\) not stored yet/);
+        expect(clipRequests()).toHaveLength(1);
+    });
+
+    test('while the browser is offline nothing is sent and no attempt is used up', async () => {
+        const c3d = await startSession();
+        c3d.clips.sendClip({ clipId: 'offline', startTimeSeconds: NOW_SECONDS - 1, endTimeSeconds: NOW_SECONDS });
+        jest.spyOn(c3d.clips.network, 'isOnline').mockReturnValue(false);
+        for (let i = 0; i < 10; i++) {
+            await expect(c3d.clips.sendData()).rejects.toMatch(/not sent/);
+        }
+        c3d.clips.network.isOnline.mockReturnValue(true);
+        await c3d.clips.sendData();
+        expect(sentParts().map((part) => part.clips[0].id)).toEqual(['offline']);
+    });
+
+    test('a part waiting to be sent again goes to the scene it was made in', async () => {
+        const c3d = await startSession();
+        c3d.clips.sendClip({ clipId: 'inA', startTimeSeconds: NOW_SECONDS - 1, endTimeSeconds: NOW_SECONDS });
+        respond = status(503);
+        await expect(c3d.clips.sendData()).rejects.toBeDefined();
+        c3d.setScene(otherScene.sceneName);
+        respond = ok;
+        jest.advanceTimersByTime(RETRY_AFTER);
+        await c3d.clips.sendData();
+        expect(clipRequests().map(({ url }) => url)).toEqual([
+            `https://data.c3ddev.com/v0/capnp/clips/${scene.sceneId}?version=1`,
+            `https://data.c3ddev.com/v0/capnp/clips/${scene.sceneId}?version=1`,
+        ]);
+    });
+
+    test('sendData waits for a part already on its way, and reports it if it is not stored', async () => {
+        const c3d = await startSession();
+        let answer;
+        respond = (url) => (url.includes('/capnp/clips/') ? new Promise((resolve) => { answer = resolve; }) : ok());
+        c3d.clips.sendClip({ clipId: 'flying', startTimeSeconds: NOW_SECONDS - 1, endTimeSeconds: NOW_SECONDS });
+        const automatic = c3d.clips.sendData().catch(() => {});
+        const ending = c3d.endSession();
+        let ended = false;
+        ending.then(() => { ended = true; }, () => { ended = true; });
+        await jest.advanceTimersByTimeAsync(0);
+        expect(ended).toBe(false);
+        answer({ status: 503, text: () => Promise.resolve('') });
+        await expect(ending).rejects.toMatch(/will be sent again/);
+        await automatic;
+        expect(c3d.isSessionActive()).toBe(true);
+        respond = ok;
+        jest.advanceTimersByTime(RETRY_AFTER);
+        await c3d.endSession();
+        expect(sentParts().map((part) => part.clips[0].id)).toEqual(['flying', 'flying']);
+    });
+
+    test('a part of an ended session is never sent in the next one', async () => {
+        const c3d = await startSession();
+        let answer;
+        respond = (url) => (url.includes('/capnp/clips/') ? new Promise((resolve) => { answer = resolve; }) : ok());
+        c3d.clips.sendClip({ clipId: 'old', startTimeSeconds: NOW_SECONDS - 1, endTimeSeconds: NOW_SECONDS });
+        const sending = c3d.clips.sendData();
+        c3d.clips.endSession();
+        answer({ status: 503, text: () => Promise.resolve('') });
+        await sending;
+        respond = ok;
+        jest.advanceTimersByTime(RETRY_AFTER);
+        await c3d.clips.sendData();
+        expect(sentParts().map((part) => part.clips[0].id)).toEqual(['old']);
     });
 });
 
@@ -317,6 +443,7 @@ describe('the end of a session', () => {
         await expect(c3d.endSession()).rejects.toBeDefined();
         expect(c3d.isSessionActive()).toBe(true);
         respond = ok;
+        jest.advanceTimersByTime(RETRY_AFTER);
         await c3d.endSession();
         expect(c3d.isSessionActive()).toBe(false);
         expect(sentParts().map((part) => part.clips[0].id)).toEqual(['last', 'last']);
@@ -415,6 +542,11 @@ describe('the platform\'s limits are checked before sending', () => {
     test('positions are three finite numbers', () => {
         rejects({ startPosition: [1, 2] }, /startPosition: is not \[x, y, z\]/);
         rejects({ endPosition: [1, NaN, 3] }, /endPosition\[1\]: NaN must be a finite 32-bit number/);
+        rejects({ startPosition: new Array(3) }, /startPosition\[0\]: undefined must be a finite 32-bit number/);
+    });
+
+    test('a list with holes is checked at every index', () => {
+        rejects({ tags: new Array(1) }, /tags\[0\]: undefined is not text/);
     });
 
     test('ids: 1 to 64 of A-Z a-z 0-9 . _ : -, never reused in the session', () => {

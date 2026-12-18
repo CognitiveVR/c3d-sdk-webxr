@@ -15,7 +15,7 @@ const NOW = Date.UTC(2026, 11, 18, 12, 0, 0);
 let requests;
 let current;
 
-async function startSession() {
+async function startSession(config = {}) {
     let C3D;
     jest.isolateModules(() => {
         jest.doMock('../src/utils/environment', () => ({
@@ -27,7 +27,7 @@ async function startSession() {
         }));
         C3D = require('../src/index').default;
     });
-    const c3d = new C3D({ config: { APIKey: 'test-key', networkHost: 'data.c3ddev.com', allSceneData: [scene], automaticSendInterval: 0 } });
+    const c3d = new C3D({ config: { APIKey: 'test-key', networkHost: 'data.c3ddev.com', allSceneData: [scene], automaticSendInterval: 0, ...config } });
     c3d.setScene(scene.sceneName);
     c3d.deviceId = 'device-1';
     c3d.deviceIdPromise = null;
@@ -95,4 +95,28 @@ test('nothing is sent on pagehide when no session is active', async () => {
     window.dispatchEvent(new Event('pagehide'));
     await jest.advanceTimersByTimeAsync(0);
     expect(clipRequests()).toHaveLength(0);
+});
+
+test('keepalive bodies together stay under the browser\'s limit; a part over it goes without keepalive', async () => {
+    const c3d = await startSession({ clipsBatchSize: 3 });
+    const properties = Array.from({ length: 50 }, (_, i) => ({ key: `key${i}`, value: 'v'.repeat(256) }));
+    c3d.clips.batchedClips = Array.from({ length: 6 }, (_, i) => ({ id: `big${i}`, startMilliseconds: NOW - 1000, endMilliseconds: NOW, tags: [], properties }));
+    window.dispatchEvent(new Event('pagehide'));
+    await jest.advanceTimersByTimeAsync(0);
+
+    const sizes = clipRequests().map(({ options }) => options.body.length);
+    expect(sizes).toHaveLength(2);
+    expect(sizes[0] + sizes[1]).toBeGreaterThan(60000);
+    expect(clipRequests().map(({ options }) => options.keepalive === true)).toEqual([true, false]);
+});
+
+test('endClip of a clip that pagehide already ended warns instead of throwing', async () => {
+    const c3d = await startSession();
+    const id = c3d.clips.startClip();
+    jest.advanceTimersByTime(1000);
+    window.dispatchEvent(new Event('pagehide'));
+    await jest.advanceTimersByTimeAsync(0);
+    expect(() => c3d.clips.endClip(id)).not.toThrow();
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining(`clip ${id} was already ended and sent`));
+    expect(() => c3d.clips.endClip('never-started')).toThrow(expect.objectContaining({ name: 'ClipValidationError' }));
 });

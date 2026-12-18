@@ -128,8 +128,8 @@ c3d.clips.sendClip({
   * at most 20 tags, each 1 to 40 characters, not starting or ending with whitespace;
   * at most 50 properties: text, a number or `true`/`false`, keys up to 128 bytes, text up to 256 bytes. Numbers are sent as 32-bit floats;
   * at most 10,000 clips per session.
-* **Sending.** Ended clips are held and sent with the other data: every `automaticSendInterval` seconds, on `sendData()`, and when `clipsBatchSize` (default 256) have ended. After a server error (500 or 503), a timeout or a lost connection, the SDK sends the same clips again under the same ids, up to 5 times. Clips the server refuses (400, 401, 404 or 413) are not sent again, and the error says why.
-* **The end of a session.** `endSession()` ends every open clip and sends it. So does the page's `pagehide` event; a hidden page sends the clips already ended. A clip still open less than 0.5 seconds after its start when the session ends is left out, with a warning.
+* **Sending.** Ended clips are held and sent with the other data: every `automaticSendInterval` seconds, on `sendData()`, and when `clipsBatchSize` (default 256) have ended. After a server error (408, 429, 500, 502, 503 or 504), a timeout or a lost connection, the SDK sends the same clips again under the same ids, no sooner than 5 seconds later, up to 5 times; while the browser is offline it waits without using up an attempt. Until they are stored, `sendData()` and `endSession()` reject, and the session stays open. Clips the server refuses (400, 401, 404 or 413) are dropped with a warning that gives the server's reason, and don't hold up the session.
+* **The end of a session.** `endSession()` ends every open clip and sends it. So does the page's `pagehide` event; a hidden page sends the clips already ended. A later `endClip` of a clip that `pagehide` ended only warns. A clip still open less than 0.5 seconds after its start when the session ends is left out, with a warning.
 
 ## Documentation 
 The **[Cognitive3D WebXR SDK documentation](http://docs.cognitive3d.com/webxr/get-started/)** explains how to integrate the SDK, track user experiences, export scenes, track dynamic objects, and more.
