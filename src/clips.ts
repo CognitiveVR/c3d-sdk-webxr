@@ -256,7 +256,7 @@ class Clips {
     private pending: Part[] = [];
     private inFlight: Set<Promise<Outcome>> = new Set();
     private keepaliveBytesInFlight = 0;
-    private endedAtPageHide: Set<string> = new Set();
+    private endedAtPageHide: Map<string, boolean> = new Map();
     private session = 0;
     private part = 1;
     public batchedClips: ClipRecord[] = [];
@@ -291,7 +291,9 @@ class Clips {
         options = options || {};
         const begun = typeof clipId === 'string' ? this.open.get(clipId) : undefined;
         if (!begun && this.endedAtPageHide.has(clipId)) {
-            console.warn(`C3D: clip ${clipId} was already ended and sent when the page was hidden`);
+            console.warn(this.endedAtPageHide.get(clipId)
+                ? `C3D: clip ${clipId} was already ended and sent when the page was hidden`
+                : `C3D: clip ${clipId} was left out when the page was hidden: it was open less than ${SHORTEST_CLIP_MILLISECONDS} ms`);
             return;
         }
         if (!begun) {
@@ -341,9 +343,13 @@ class Clips {
         return id;
     }
 
-    /** Ends every open clip now. One that started less than 500 ms ago is left out, with a warning. */
-    endOpenClips(): void {
+    /**
+     * Ends every open clip now and returns the ids it ended. One that started less than 500 ms ago
+     * is left out, with a warning.
+     */
+    endOpenClips(): string[] {
         const now = Date.now();
+        const ended: string[] = [];
         this.open.forEach(begun => {
             if (now - begun.startMilliseconds < SHORTEST_CLIP_MILLISECONDS) {
                 console.warn(`C3D: clip ${begun.id} was left out: it was still open less than ${SHORTEST_CLIP_MILLISECONDS} ms after its start when the session ended`);
@@ -358,16 +364,20 @@ class Clips {
                 startPosition: begun.startPosition,
                 properties: toProperties(begun.properties),
             });
+            ended.push(begun.id);
         });
         this.open.clear();
+        return ended;
     }
 
     /**
      * Sends the queued clips, and any part a server error, timeout or lost connection left unsent,
      * and waits for parts already on their way. Rejects while a part is not stored yet; it is
      * sent again later. A part the server refuses is dropped with a warning.
+     * keepalive (the page is going away) sends waiting parts now; final (the session is ending)
+     * waits out their retry delay and sends them.
      */
-    sendData(keepalive = false): Promise<number | string> {
+    sendData(keepalive = false, final = false): Promise<number | string> {
         if (!this.core.isSessionActive) {
             return Promise.resolve('Clips.sendData failed: no session active');
         }
@@ -384,11 +394,15 @@ class Clips {
             console.warn('C3D: clips were dropped', err);
         }
         const now = Date.now();
-        const due = this.pending.filter(part => part.notBeforeMilliseconds <= now);
-        const waiting = this.pending.filter(part => part.notBeforeMilliseconds > now);
-        this.pending = waiting;
+        const due = this.pending.filter(part => keepalive || part.notBeforeMilliseconds <= now);
+        let waiting = this.pending.filter(part => !keepalive && part.notBeforeMilliseconds > now);
         const earlier = Array.from(this.inFlight);
         const sends = due.map(part => this.track(part, keepalive));
+        if (final) {
+            waiting.forEach(part => sends.push(this.track(part, false, part.notBeforeMilliseconds - now)));
+            waiting = [];
+        }
+        this.pending = waiting;
         return Promise.all(sends.concat(earlier))
             .then(outcomes => {
                 const failed = outcomes.find(outcome => !outcome.stored) as { reason: unknown } | undefined;
@@ -465,10 +479,13 @@ class Clips {
         });
     }
 
-    private track(part: Part, keepalive: boolean): Promise<Outcome> {
+    private track(part: Part, keepalive: boolean, delayMilliseconds = 0): Promise<Outcome> {
         const useKeepalive = keepalive && this.keepaliveBytesInFlight + part.body.length <= KEEPALIVE_MOST_BYTES;
         if (useKeepalive) { this.keepaliveBytesInFlight += part.body.length; }
-        const send = this.sendPart(part, useKeepalive).then(outcome => {
+        const sent = delayMilliseconds > 0
+            ? new Promise<void>(resolve => setTimeout(resolve, delayMilliseconds)).then(() => this.sendPart(part, useKeepalive))
+            : this.sendPart(part, useKeepalive);
+        const send = sent.then(outcome => {
             this.inFlight.delete(send);
             if (useKeepalive) { this.keepaliveBytesInFlight -= part.body.length; }
             return outcome;
@@ -511,8 +528,9 @@ class Clips {
 
     private onPageHide = (): void => {
         if (!this.core.isSessionActive) { return; }
-        this.open.forEach((_, id) => this.endedAtPageHide.add(id));
-        this.endOpenClips();
+        const open = Array.from(this.open.keys());
+        const ended = this.endOpenClips();
+        open.forEach(id => this.endedAtPageHide.set(id, ended.indexOf(id) !== -1));
         this.sendData(true).catch(err => console.warn('Clips.sendData failed', err));
     };
 

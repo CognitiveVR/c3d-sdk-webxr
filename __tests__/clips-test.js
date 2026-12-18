@@ -351,6 +351,37 @@ describe('resends', () => {
         expect(clipRequests()).toHaveLength(1);
     });
 
+    test('endSession inside a part\'s retry delay waits it out and sends the part', async () => {
+        const c3d = await startSession();
+        c3d.clips.sendClip({ clipId: 'late', startTimeSeconds: NOW_SECONDS - 1, endTimeSeconds: NOW_SECONDS });
+        respond = status(503);
+        await expect(c3d.clips.sendData()).rejects.toBeDefined();
+        respond = ok;
+        jest.advanceTimersByTime(1000);
+        const ending = c3d.endSession();
+        await jest.advanceTimersByTimeAsync(RETRY_AFTER - 1000);
+        await ending;
+        expect(c3d.isSessionActive()).toBe(false);
+        expect(sentParts().map((part) => part.clips[0].id)).toEqual(['late', 'late']);
+    });
+
+    test('a send that never settles times out even where AbortController is missing', async () => {
+        const c3d = await startSession();
+        const original = global.AbortController;
+        global.AbortController = undefined;
+        try {
+            c3d.clips.sendClip({ startTimeSeconds: NOW_SECONDS - 1, endTimeSeconds: NOW_SECONDS });
+            respond = () => new Promise(() => {});
+            const sending = c3d.clips.sendData();
+            const outcome = expect(sending).rejects.toThrow(/timed out after 30000 ms/);
+            await jest.advanceTimersByTimeAsync(30000);
+            await outcome;
+            expect(c3d.clips.inFlight.size).toBe(0);
+        } finally {
+            global.AbortController = original;
+        }
+    });
+
     test('while the browser is offline nothing is sent and no attempt is used up', async () => {
         const c3d = await startSession();
         c3d.clips.sendClip({ clipId: 'offline', startTimeSeconds: NOW_SECONDS - 1, endTimeSeconds: NOW_SECONDS });

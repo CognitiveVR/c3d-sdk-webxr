@@ -151,12 +151,11 @@ class Network {
                 options.keepalive = true;
             }
             let timedOut = false;
-            const timeoutId = controller
-                ? setTimeout(() => {
-                    timedOut = true;
-                    controller.abort();
-                }, NETWORK_TIMEOUT_MS)
-                : undefined;
+            const timeoutId = setTimeout(() => {
+                timedOut = true;
+                if (controller) { controller.abort(); }
+                reject(new Error(`Network.networkCallBinary timed out after ${NETWORK_TIMEOUT_MS} ms: ${path}`));
+            }, NETWORK_TIMEOUT_MS);
 
             fetch(path, options)
                 .then(res => {

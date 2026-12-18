@@ -61,6 +61,7 @@ class C3D {
   public exitpoll: ExitPoll;
   public dynamicObject: DynamicObject;
   public clips: Clips;
+  private endingSession = false;
   public fpsTracker: FPSTracker;
   public adapterManagesFPS: boolean = false;
   public renderer: any;    // Supports multiple engines (Three, Babylon, WLE) without shared interfaces
@@ -407,7 +408,10 @@ class C3D {
       this.customEvent.send('c3d.sessionEnd', endPos, props);
       this.clips.endOpenClips();
 
-      this.sendData()
+      this.endingSession = true;
+      const sending = this.sendData();
+      this.endingSession = false;
+      sending
         .then(res => {
           this.core.setSessionTimestamp = 0;
           this.core.setSessionId = '';
@@ -484,6 +488,7 @@ class C3D {
   }
 
    sendData(): Promise<number | string> {
+    const finalSend = this.endingSession;
     return new Promise((resolve, reject) => {
       if (!this.core.isSessionActive) {
         resolve("Cognitive3DAnalyticsCore::SendData failed: no session active");
@@ -499,7 +504,7 @@ class C3D {
       const gaze = this.gaze.sendData();
       const sensor = this.sensor.sendData();
       const dynamicObject = this.dynamicObject.sendData();
-      const clips = this.clips.sendData();
+      const clips = this.clips.sendData(false, finalSend);
 
       Promise.all([custom, gaze, sensor, dynamicObject, clips])
         .then(() => resolve(200))

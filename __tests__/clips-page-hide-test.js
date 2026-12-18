@@ -13,6 +13,7 @@ const scene = { sceneName: 'BasicScene', sceneId: '93f486e4-0e22-4650-946a-e64ce
 const NOW = Date.UTC(2026, 11, 18, 12, 0, 0);
 
 let requests;
+let respond;
 let current;
 
 async function startSession(config = {}) {
@@ -22,7 +23,7 @@ async function startSession(config = {}) {
             ...jest.requireActual('../src/utils/environment'),
             fetch: (url, options) => {
                 requests.push({ url, options });
-                return Promise.resolve({ status: 200, text: () => Promise.resolve('') });
+                return respond(url, options);
             },
         }));
         C3D = require('../src/index').default;
@@ -46,6 +47,7 @@ function setVisibility(state) {
 
 beforeEach(() => {
     requests = [];
+    respond = () => Promise.resolve({ status: 200, text: () => Promise.resolve('') });
     jest.useFakeTimers({ now: NOW });
     jest.spyOn(console, 'log').mockImplementation(() => {});
     jest.spyOn(console, 'warn').mockImplementation(() => {});
@@ -107,7 +109,35 @@ test('keepalive bodies together stay under the browser\'s limit; a part over it 
     const sizes = clipRequests().map(({ options }) => options.body.length);
     expect(sizes).toHaveLength(2);
     expect(sizes[0] + sizes[1]).toBeGreaterThan(60000);
+    expect(sizes[1]).toBeLessThanOrEqual(60000);
     expect(clipRequests().map(({ options }) => options.keepalive === true)).toEqual([true, false]);
+});
+
+test('keepalive bytes are given back when a send settles', async () => {
+    const c3d = await startSession();
+    const properties = Array.from({ length: 50 }, (_, i) => ({ key: `key${i}`, value: 'v'.repeat(256) }));
+    const big = (id) => ({ id, startMilliseconds: NOW - 1000, endMilliseconds: NOW, tags: [], properties });
+    for (let round = 0; round < 3; round++) {
+        c3d.clips.batchedClips = [big(`a${round}`), big(`b${round}`), big(`c${round}`)];
+        setVisibility('hidden');
+        await jest.advanceTimersByTimeAsync(0);
+        setVisibility('visible');
+    }
+    expect(clipRequests().map(({ options }) => options.keepalive === true)).toEqual([true, true, true]);
+});
+
+test('pagehide sends a part that is waiting out its retry delay, with keepalive', async () => {
+    const c3d = await startSession();
+    c3d.clips.sendClip({ clipId: 'unlucky', startTimeSeconds: NOW / 1000 - 2, endTimeSeconds: NOW / 1000 - 1 });
+    respond = () => Promise.resolve({ status: 503, text: () => Promise.resolve('') });
+    await expect(c3d.clips.sendData()).rejects.toBeDefined();
+    respond = () => Promise.resolve({ status: 200, text: () => Promise.resolve('') });
+    jest.advanceTimersByTime(1000);
+    window.dispatchEvent(new Event('pagehide'));
+    await jest.advanceTimersByTimeAsync(0);
+    const [first, second] = clipRequests();
+    expect(second.options.keepalive).toBe(true);
+    expect(Buffer.from(second.options.body)).toEqual(Buffer.from(first.options.body));
 });
 
 test('endClip of a clip that pagehide already ended warns instead of throwing', async () => {
@@ -119,4 +149,16 @@ test('endClip of a clip that pagehide already ended warns instead of throwing', 
     expect(() => c3d.clips.endClip(id)).not.toThrow();
     expect(console.warn).toHaveBeenCalledWith(expect.stringContaining(`clip ${id} was already ended and sent`));
     expect(() => c3d.clips.endClip('never-started')).toThrow(expect.objectContaining({ name: 'ClipValidationError' }));
+});
+
+test('endClip of a clip that pagehide left out as too short says so', async () => {
+    const c3d = await startSession();
+    const id = c3d.clips.startClip();
+    jest.advanceTimersByTime(100);
+    window.dispatchEvent(new Event('pagehide'));
+    await jest.advanceTimersByTimeAsync(0);
+    expect(() => c3d.clips.endClip(id)).not.toThrow();
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining(`clip ${id} was left out when the page was hidden`));
+    expect(console.warn).not.toHaveBeenCalledWith(expect.stringContaining('already ended and sent'));
+    expect(clipRequests()).toHaveLength(0);
 });
