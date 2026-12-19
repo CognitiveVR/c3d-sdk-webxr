@@ -97,12 +97,9 @@ export function resolveControllerProfile(
             if (lower.includes(key)) return resolve(CONTROLLER_PROFILE_MAP[key]);
         }
     }
-    if (fallback) {
-        const fallbackProfile = CONTROLLER_PROFILE_MAP[fallback];
-        if (fallbackProfile) {
-            console.warn(`C3D: Unrecognized controller profiles [${profiles.join(', ')}]. Using configured fallback '${fallback}'.`);
-            return resolve(fallbackProfile);
-        }
+    if (fallback && Object.prototype.hasOwnProperty.call(CONTROLLER_PROFILE_MAP, fallback)) {
+        console.warn(`C3D: Unrecognized controller profiles [${profiles.join(', ')}]. Using configured fallback '${fallback}'.`);
+        return resolve(CONTROLLER_PROFILE_MAP[fallback]);
     }
     console.warn(`C3D: Unrecognized controller profiles [${profiles.join(', ')}]. Using generic unknown controller.`);
     return resolve(UNKNOWN_PROFILE);

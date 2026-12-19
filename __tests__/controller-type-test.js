@@ -38,6 +38,10 @@ test('the configured fallback selects the controllerType as well as the mesh', (
     expect(resolveControllerProfile(['some-unknown'], 'left', 'not-a-real-profile')).toEqual({ mesh: 'GenericController', controllerType: 'unknown_controller_left' });
 });
 
+test.each(['constructor', 'toString', 'hasOwnProperty'])('a fallback named %s is treated as unknown, not looked up on the prototype', (fallback) => {
+    expect(resolveControllerProfile(['some-unknown'], 'left', fallback)).toEqual({ mesh: 'GenericController', controllerType: 'unknown_controller_left' });
+});
+
 test('an unrecognised controller warns once per resolution', () => {
     console.warn.mockClear();
     resolveControllerProfile(['some-unknown'], 'left');
