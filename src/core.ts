@@ -7,6 +7,8 @@ export interface DevicePropertyMap {
 
 export type SessionPropertyValue = any;
 
+const LOBBY_ID_PROPERTY = 'c3d.multiplayer.lobbyId';
+
 export interface SessionProperties {
     [key: string]: SessionPropertyValue;
 }
@@ -183,6 +185,12 @@ export class CognitiveVRAnalyticsCore {
 
     setLobbyId(id: string): void {
         this.lobbyId = id;
+        this.sessionProperties = this.sessionProperties || {};
+        if (id) {
+            this.sessionProperties[LOBBY_ID_PROPERTY] = id;
+        } else {
+            delete this.sessionProperties[LOBBY_ID_PROPERTY];
+        }
     }
 }
 

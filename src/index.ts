@@ -235,6 +235,10 @@ class C3D {
   async startSession(xrSession: XRSession | null = null): Promise<boolean> {
     if (this.core.isSessionActive) { return false; }
 
+    if (this.core.lobbyId) {
+      this.core.setLobbyId(this.core.lobbyId);
+    }
+
     if (this.deviceIdPromise) {
       await this.waitForDeviceId();
     }
