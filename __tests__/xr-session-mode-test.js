@@ -1,3 +1,5 @@
+import { execFileSync } from 'child_process';
+
 const settings = {
     config: {
         APIKey: 'test-api-key',
@@ -133,19 +135,45 @@ test('Capturing an immersive-ar mode does not change which reference space poses
 
 test('Passes arguments, receiver, result and errors through unchanged', async () => {
     const failure = new Error('denied');
-    const pending = Promise.resolve(createXRSession());
+    const session = createXRSession();
     const xr = createXRSystem();
-    const original = jest.fn(function () { return pending; });
+    const original = jest.fn(() => Promise.resolve(session));
     Object.getPrototypeOf(xr).requestSession = original;
     Object.getPrototypeOf(xr).offerSession = () => Promise.reject(failure);
     installXR(xr);
     c3d = createC3D(loadSDK());
     const options = { optionalFeatures: ['hand-tracking'] };
 
-    expect(navigator.xr.requestSession('immersive-vr', options)).toBe(pending);
+    await expect(navigator.xr.requestSession('immersive-vr', options)).resolves.toBe(session);
     expect(original).toHaveBeenCalledWith('immersive-vr', options);
     expect(original.mock.contexts[0]).toBe(xr);
     await expect(navigator.xr.offerSession('immersive-vr')).rejects.toBe(failure);
+});
+
+test('Lets a rejection the app does not handle be reported as unhandled', () => {
+    // Jest intercepts unhandled rejections in-process, so this runs in its own Node process.
+    const script = `
+        const failure = new Error('denied');
+        const xr = { requestSession: () => Promise.reject(failure), offerSession: () => Promise.reject(failure) };
+        Object.defineProperty(globalThis, 'navigator', { value: { xr }, configurable: true });
+        let unhandled = 0;
+        process.on('unhandledRejection', (reason) => { if (reason === failure) unhandled++; });
+        require(${JSON.stringify(require.resolve('../lib/cjs/index.cjs.js'))});
+        xr.requestSession('immersive-vr');
+        xr.offerSession('immersive-vr');
+        xr.requestSession('immersive-vr').catch(() => {});
+        setTimeout(() => { process.stdout.write('unhandled=' + unhandled); process.exit(0); }, 50);
+    `;
+
+    expect(execFileSync(process.execPath, ['-e', script], { encoding: 'utf8' })).toContain('unhandled=2');
+});
+
+test('Passes through a result that is not a promise or not a session', async () => {
+    installXR({ requestSession: () => undefined, offerSession: () => Promise.resolve(undefined) });
+    loadSDK();
+
+    expect(navigator.xr.requestSession('immersive-vr')).toBeUndefined();
+    await expect(navigator.xr.offerSession('immersive-vr')).resolves.toBeUndefined();
 });
 
 test('Observes each method once however many C3D instances are created', () => {

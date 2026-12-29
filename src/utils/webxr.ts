@@ -210,9 +210,13 @@ export const captureSessionModes = (): void => {
 
         const wrapper = function (this: unknown, mode: XRSessionModeValue, ..._rest: unknown[]) {
             const pending = original.apply(this, arguments);
-            // The app gets the browser's own promise back; this side branch must never reject.
-            Promise.resolve(pending).then((session) => { requestedModes.set(session, mode); }).catch(() => {});
-            return pending;
+            if (typeof pending?.then !== 'function') return pending;
+            // Return the chained promise: a handler on a side branch would mark the original as
+            // handled, and the browser would stop reporting rejections the app leaves unhandled.
+            return pending.then((session: unknown) => {
+                if (session !== null && typeof session === 'object') requestedModes.set(session, mode);
+                return session;
+            });
         };
 
         try {

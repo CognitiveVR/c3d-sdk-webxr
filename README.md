@@ -84,7 +84,7 @@ It supports a wide range of development environments by providing multiple modul
 
 ### XR session mode
 
-Browsers do not expose the mode of an `XRSession`, so the SDK observes `navigator.xr.requestSession()` and `navigator.xr.offerSession()` and sends the mode your app asked for as the session property `c3d.session.xr.mode` (`immersive-vr`, `immersive-ar` or `inline`). Load the SDK before your app requests or offers a session; otherwise the property is left out.
+Browsers do not expose the mode of an `XRSession`, so the SDK observes `navigator.xr.requestSession()` and `navigator.xr.offerSession()` and sends the mode your app asked for as the session property `c3d.session.xr.mode` (`immersive-vr`, `immersive-ar` or `inline`). Load the SDK before your app requests or offers a session; otherwise the property is left out. If something replaces `navigator.xr` after the SDK loads, as a WebXR emulator or polyfill can, create your `C3D` instance after that and before the request.
 
 ### Using the core SDK without an engine adapter
 
