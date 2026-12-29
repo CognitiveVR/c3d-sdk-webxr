@@ -22,13 +22,13 @@ Welcome!  This SDK allows you to integrate your JavaScript/ TypeScript/ WebXR Ap
 
 </div>
 
-## ✅ Requirement(s)
+## Requirements
 Node.js version 20 or higher. To check your current version:
 ```
 node --version
 ```
 
-## 🔧 Installation 
+## Installation 
 You can add Cognitive3D to your project in two ways.
 ### Option 1. Install from NPM
 Inside your project's terminal, run the following command
@@ -37,26 +37,26 @@ npm install @cognitive3d/analytics
 ```
 ### Option 2. Install from source code
 If you want the entire source code, whether that be to run tests, make modifications, you can clone this repository by
-#### A) Clone the repo
+#### 2.1 Clone the repo
 ```bash
 git clone https://github.com/CognitiveVR/c3d-sdk-webxr.git
 cd c3d-sdk-webxr
 ```
-#### B) Install the dependencies
+#### 2.2 Install the dependencies
 ```bash
 npm install
 ```
-#### C) Build the sdk
+#### 2.3 Build the sdk
 This will transpile the SDK src files into a `/lib` folder and generate type definitions into a `/types` folder. 
 ```bash
 npm run build
 ```
-#### D) Install the local sdk to your project 
+#### 2.4 Install the local sdk to your project 
 Navigate to your projects directory, and then run the following command
 ```bash
 npm install /pathTo/c3d-sdk-webxr
 ```
-## 📂 Project Structure 
+## Project Structure 
 Here's an overview of the key files and directories in the project:
 ```text
 c3d-sdk-webxr/
@@ -70,7 +70,7 @@ c3d-sdk-webxr/
 └── settings.js       # Configuration file for the SDK tests (API key, scene info).
 ```
 
-## 🚀 Usage
+## Usage
 
 The SDK is flexible and integrates seamlessly with various frameworks/ web engines such as **ThreeJS, Wonderland Engine, PlayCanvas, and more**.
 
@@ -86,17 +86,55 @@ It supports a wide range of development environments by providing multiple modul
 
 When you use an engine adapter (Three.js, Babylon.js, PlayCanvas, Wonderland), the adapter sets `c3d.app.engine` for you. If you use the **core SDK directly with no adapter** (plain WebXR/WebGL), the SDK now defaults `c3d.app.engine` to `"WebXR"` so your sessions are accepted by the analytics pipeline — its enrichment layer treats `c3d.app.engine` as a required property and drops sessions that omit it.
 
-As belt-and-suspenders, you can also set it yourself to better identify your integration (this overrides the default):
+You can also set the engine property yourself to better identify your integration (this will override the default):
 
 ```js
 c3d.setDeviceProperty('AppEngine', 'YourEngineName');
 c3d.setDeviceProperty('AppEngineVersion', '1.0.0');
 ```
 
-## 📚 Documentation 
+### Clips
+
+A clip is a named, tagged time range in a session, such as one attempt at a task. Clips show up in Session Replay, in clip queries and through the Clips API, marked as sent by the SDK. Start a clip and end it later, or send a finished one in one call:
+
+```js
+// Starts now; returns the clip's id (a UUID unless you pass clipId).
+const clipId = c3d.clips.startClip({
+  title: 'Pick up the box',
+  tags: ['pick', 'needs review'],
+  startPosition: [0.2, 1.1, -0.4],
+  properties: { attempt: 1 },
+});
+
+// Ends it now. Title and tags given here replace the ones given to startClip; properties are merged.
+c3d.clips.endClip(clipId, { endPosition: [0.5, 1.0, -0.6], properties: { succeeded: true } });
+
+// A finished clip, from times you already have.
+c3d.clips.sendClip({
+  startTimeSeconds: c3d.getSessionTimestamp() + 12.5,
+  endTimeSeconds: c3d.getSessionTimestamp() + 20,
+  title: 'Second attempt',
+});
+```
+
+* **Units.** Times are epoch seconds, as `getSessionTimestamp()` gives (`Date.now() / 1000`). Positions are `[x, y, z]` in meters, in the same coordinates you give `customEvent.send`.
+* **Send gaze or events too.** A session that sends only clips is never processed, so its clips never show up. A session that records gaze or sends custom events is enough.
+* **When they show up.** After the session is processed: once it has been quiet for about a minute (normally after it ends), plus a minute or two.
+* **Tags are tag titles.** A title that matches one of the project's clip tag types, ignoring case, takes that type's spelling. Any other title is stored as sent. Sending tags never creates a tag type.
+* **Ids.** Each clip's id is unique in the session and never reused. Pass your own `clipId` (1 to 64 of `A-Z a-z 0-9 . _ : -`) to put your own meaning in it.
+* **Limits.** The SDK checks the platform's rules before it sends anything, and throws an error whose `name` is `ClipValidationError`, naming the argument:
+  * a clip ends at least 0.5 seconds after it starts;
+  * a title has at most 120 characters, and is never empty or only whitespace;
+  * at most 20 tags, each 1 to 40 characters, not starting or ending with whitespace;
+  * at most 50 properties: text, a number or `true`/`false`, keys up to 128 bytes, text up to 256 bytes. Numbers are sent as 32-bit floats;
+  * at most 10,000 clips per session.
+* **Sending.** Ended clips are held and sent with the other data: every `automaticSendInterval` seconds, on `sendData()`, and when `clipsBatchSize` (default 256) have ended. After a server error (408, 429, 500, 502, 503 or 504), a timeout or a lost connection, the SDK sends the same clips again under the same ids, no sooner than 5 seconds later, up to 5 times; while the browser is offline it waits without using up an attempt. `endSession()` and `pagehide` don't wait: they send them at once, under the same ids. If `endSession()` can't store them, it rejects and the session stays open, as it does when any other data fails to send. Clips the server refuses (400, 401, 404 or 413) are dropped with a warning that gives the server's reason, and don't hold up the session.
+* **The end of a session.** `endSession()` ends every open clip and sends it. So does the page's `pagehide` event; a hidden page sends the clips already ended. A later `endClip` of a clip that `pagehide` ended, or left out as too short, only warns. A clip still open less than 0.5 seconds after its start when the session ends is left out, with a warning.
+
+## Documentation 
 The **[Cognitive3D WebXR SDK documentation](http://docs.cognitive3d.com/webxr/get-started/)** explains how to integrate the SDK, track user experiences, export scenes, track dynamic objects, and more.
 
-## 🎮 Sample Projects
+## Sample Projects
 For more detailed examples and complete project integrations (Mattercraft, ThreeJS, Wonderland Engine, etc..), please see our **[sample applications repository](https://github.com/CognitiveVR/c3d-webxr-sample-apps)** 
 
 ## Coding Agent Skills

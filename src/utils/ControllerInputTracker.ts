@@ -10,7 +10,8 @@ interface C3DInstance {
         registerControllerObject: (
             name: string, meshname: string, customid: string,
             position: number[], rotation: number[],
-            inputProfiles: string[], handedness: 'left' | 'right'
+            inputProfiles: string[], handedness: 'left' | 'right',
+            controllerType?: string
         ) => string;
         addInputSnapshot: (
             id: string, position: number[], rotation: number[],
@@ -23,51 +24,106 @@ interface C3DInstance {
     lastInputType: 'none' | 'hand' | 'controller';
 }
 
-// Maps a raw WebXR profile id to the dashboard mesh used to render the controller.
-// This is rendering configuration only. Controller *identity* is carried by the raw
-// input profiles transmitted alongside (see registerControllerObject) and is never
-// classified in the SDK.
-type ControllerMesh = (h: 'left' | 'right') => string;
+// Maps a raw WebXR profile id to the dashboard mesh and the manifest `controllerType`,
+// which is how Session Replay recognises a controller.
+interface ControllerProfile {
+    mesh: (h: 'left' | 'right') => string;
+    controllerType: (h: 'left' | 'right') => string;
+}
 
-const CONTROLLER_MESH_MAP: Record<string, ControllerMesh> = {
-    'meta-quest-touch-plus': h => h === 'left' ? 'QuestPlusTouchLeft' : 'QuestPlusTouchRight',
-    'meta-quest-touch-pro': h => h === 'left' ? 'QuestProTouchLeft' : 'QuestProTouchRight',
-    'oculus-touch-v3': h => h === 'left' ? 'OculusQuestTouchLeft' : 'OculusQuestTouchRight',
-    'oculus-touch-v2': h => h === 'left' ? 'OculusQuestTouchLeft' : 'OculusQuestTouchRight',
-    'oculus-touch': h => h === 'left' ? 'OculusRiftTouchLeft' : 'OculusRiftTouchRight',
-    'htc-vive-focus-3': h => h === 'left' ? 'ViveFocusControllerLeft' : 'ViveFocusControllerRight',
-    'htc-vive': _ => 'ViveController',
-    'valve-index': h => h === 'left' ? 'SteamIndexLeft' : 'SteamIndexRight',
-    'microsoft-mixed-reality': h => h === 'left' ? 'WindowsMixedRealityLeft' : 'WindowsMixedRealityRight',
-    'hp-mixed-reality': h => h === 'left' ? 'WindowsMixedRealityLeft' : 'WindowsMixedRealityRight',
-    'pico-neo3-controller': h => h === 'left' ? 'PicoNeo3ControllerLeft' : 'PicoNeo3ControllerRight',
-    'pico-4-controller': h => h === 'left' ? 'PicoNeo4ControllerLeft' : 'PicoNeo4ControllerRight',
+const CONTROLLER_PROFILE_MAP: Record<string, ControllerProfile> = {
+    'meta-quest-touch-plus': {
+        mesh: h => h === 'left' ? 'QuestPlusTouchLeft' : 'QuestPlusTouchRight',
+        controllerType: h => h === 'left' ? 'quest_plus_touch_left' : 'quest_plus_touch_right',
+    },
+    'meta-quest-touch-pro': {
+        mesh: h => h === 'left' ? 'QuestProTouchLeft' : 'QuestProTouchRight',
+        controllerType: h => h === 'left' ? 'quest_pro_touch_left' : 'quest_pro_touch_right',
+    },
+    'oculus-touch-v3': {
+        mesh: h => h === 'left' ? 'OculusQuestTouchLeft' : 'OculusQuestTouchRight',
+        controllerType: h => h === 'left' ? 'oculus_quest_touch_left' : 'oculus_quest_touch_right',
+    },
+    'oculus-touch-v2': {
+        mesh: h => h === 'left' ? 'OculusQuestTouchLeft' : 'OculusQuestTouchRight',
+        controllerType: h => h === 'left' ? 'oculus_quest_touch_left' : 'oculus_quest_touch_right',
+    },
+    'oculus-touch': {
+        mesh: h => h === 'left' ? 'OculusRiftTouchLeft' : 'OculusRiftTouchRight',
+        controllerType: h => h === 'left' ? 'oculus_rift_controller_left' : 'oculus_rift_controller_right',
+    },
+    'htc-vive-focus-3': {
+        mesh: h => h === 'left' ? 'ViveFocusControllerLeft' : 'ViveFocusControllerRight',
+        controllerType: h => h === 'left' ? 'vive_focus_controller_left' : 'vive_focus_controller_right',
+    },
+    'htc-vive': {
+        mesh: _ => 'ViveController',
+        controllerType: _ => 'vive_controller',
+    },
+    'valve-index': {
+        mesh: h => h === 'left' ? 'SteamIndexLeft' : 'SteamIndexRight',
+        controllerType: h => h === 'left' ? 'steam_index_left' : 'steam_index_right',
+    },
+    'microsoft-mixed-reality': {
+        mesh: h => h === 'left' ? 'WindowsMixedRealityLeft' : 'WindowsMixedRealityRight',
+        controllerType: h => h === 'left' ? 'windows_mixed_reality_controller_left' : 'windows_mixed_reality_controller_right',
+    },
+    'hp-mixed-reality': {
+        mesh: h => h === 'left' ? 'WindowsMixedRealityLeft' : 'WindowsMixedRealityRight',
+        controllerType: h => h === 'left' ? 'windows_mixed_reality_controller_left' : 'windows_mixed_reality_controller_right',
+    },
+    'pico-neo3-controller': {
+        mesh: h => h === 'left' ? 'PicoNeo3ControllerLeft' : 'PicoNeo3ControllerRight',
+        controllerType: h => h === 'left' ? 'pico_neo_3_eye_controller_left' : 'pico_neo_3_eye_controller_right',
+    },
+    'pico-4-controller': {
+        mesh: h => h === 'left' ? 'PicoNeo4ControllerLeft' : 'PicoNeo4ControllerRight',
+        controllerType: h => h === 'left' ? 'pico_neo_4_eye_controller_left' : 'pico_neo_4_eye_controller_right',
+    },
 };
 
-const UNKNOWN_MESH: ControllerMesh = _ => 'GenericController';
+const UNKNOWN_PROFILE: ControllerProfile = {
+    mesh: _ => 'GenericController',
+    controllerType: h => h === 'left' ? 'unknown_controller_left' : 'unknown_controller_right',
+};
 
-// Resolves the render mesh only. `fallbackController` selects a mesh for unrecognized
-// profiles; it does not influence any identity signal — the raw profiles are always sent.
-export function resolveControllerMesh(profiles: readonly string[], handedness: 'left' | 'right', fallback?: string): string {
+export function resolveControllerProfile(
+    profiles: readonly string[], handedness: 'left' | 'right', fallback?: string
+): { mesh: string; controllerType: string } {
+    const resolve = (p: ControllerProfile) => ({ mesh: p.mesh(handedness), controllerType: p.controllerType(handedness) });
     for (const profile of profiles) {
         const lower = profile.toLowerCase();
-        for (const key of Object.keys(CONTROLLER_MESH_MAP)) {
-            if (lower.includes(key)) return CONTROLLER_MESH_MAP[key](handedness);
+        for (const key of Object.keys(CONTROLLER_PROFILE_MAP)) {
+            if (lower.includes(key)) return resolve(CONTROLLER_PROFILE_MAP[key]);
         }
     }
-    if (fallback) {
-        const fallbackMesh = CONTROLLER_MESH_MAP[fallback];
-        if (fallbackMesh) {
-            console.warn(`C3D: Unrecognized controller profiles [${profiles.join(', ')}]. Using configured fallback mesh '${fallback}'.`);
-            return fallbackMesh(handedness);
-        }
+    if (fallback && Object.prototype.hasOwnProperty.call(CONTROLLER_PROFILE_MAP, fallback)) {
+        console.warn(`C3D: Unrecognized controller profiles [${profiles.join(', ')}]. Using configured fallback '${fallback}'.`);
+        return resolve(CONTROLLER_PROFILE_MAP[fallback]);
     }
-    console.warn(`C3D: Unrecognized controller profiles [${profiles.join(', ')}]. Using generic controller mesh.`);
-    return UNKNOWN_MESH(handedness);
+    console.warn(`C3D: Unrecognized controller profiles [${profiles.join(', ')}]. Using generic unknown controller.`);
+    return resolve(UNKNOWN_PROFILE);
+}
+
+export function resolveControllerMesh(profiles: readonly string[], handedness: 'left' | 'right', fallback?: string): string {
+    return resolveControllerProfile(profiles, handedness, fallback).mesh;
 }
 
 const ANALOG_THROTTLE_MS = 100;
 const JOYSTICK_MIN_MAGNITUDE = 0.05;
+
+// Controller snapshot rate and movement thresholds match the Unity SDK; button changes bypass the gate.
+const CONTROLLER_SNAPSHOT_INTERVAL_MS = 100;
+const CONTROLLER_POSITION_THRESHOLD_METERS = 0.01;
+const CONTROLLER_ROTATION_THRESHOLD_DEGREES = 0.1;
+
+function hasMovedPastThreshold(from: { pos: number[]; rot: number[] }, pos: number[], rot: number[]): boolean {
+    const distance = Math.hypot(pos[0] - from.pos[0], pos[1] - from.pos[1], pos[2] - from.pos[2]);
+    if (distance > CONTROLLER_POSITION_THRESHOLD_METERS) return true;
+    const dot = from.rot[0] * rot[0] + from.rot[1] * rot[1] + from.rot[2] * rot[2] + from.rot[3] * rot[3];
+    const degrees = 2 * Math.acos(Math.min(1, Math.abs(dot))) * (180 / Math.PI);
+    return degrees > CONTROLLER_ROTATION_THRESHOLD_DEGREES;
+}
 
 class ControllerInputTracker {
     private c3d: C3DInstance;
@@ -80,6 +136,8 @@ class ControllerInputTracker {
     private lastButtons = new Map<string, Record<string, ButtonState>>();
     private lastAnalogTime = new Map<string, number>();
     private lastPoses = new Map<string, { pos: number[]; rot: number[] }>();
+    private lastWrittenPoses = new Map<string, { pos: number[]; rot: number[] }>();
+    private lastGateTime = new Map<string, number>();
 
     constructor(c3dInstance: C3DInstance, fallbackController?: string) {
         this.c3d = c3dInstance;
@@ -105,6 +163,8 @@ class ControllerInputTracker {
         this.lastButtons.clear();
         this.lastAnalogTime.clear();
         this.lastPoses.clear();
+        this.lastWrittenPoses.clear();
+        this.lastGateTime.clear();
     }
 
     private _onFrame(timestamp: number, frame: XRFrame): void {
@@ -116,7 +176,7 @@ class ControllerInputTracker {
 
         this._detectInputTypeChange(frame, refSpace);
         this._processControllers(timestamp, frame, refSpace);
-        this._processHands(frame, refSpace);
+        this._processHands(timestamp, frame, refSpace);
     }
 
     private _detectInputTypeChange(frame: XRFrame, refSpace: XRReferenceSpace): void {
@@ -174,17 +234,19 @@ class ControllerInputTracker {
                 // synthetic input sources can omit it. Match the defensiveness of getInputProfiles()
                 // and the hand path below so a malformed source can't throw and kill the frame loop.
                 const profiles = src.profiles ?? [];
-                const mesh = resolveControllerMesh(profiles, handedness, this.fallbackController);
+                const { mesh, controllerType } = resolveControllerProfile(profiles, handedness, this.fallbackController);
                 const pose = frame.getPose(src.gripSpace, refSpace);
                 const pos = pose ? this._extractPos(pose) : [0, 0, 0];
                 const rot = pose ? this._extractRot(pose) : [0, 0, 0, 1];
                 const name = handedness === 'left' ? 'Left Controller' : 'Right Controller';
                 this.c3d.dynamicObject.registerControllerObject(
                     name, mesh, id, pos, rot,
-                    Array.from(profiles), handedness
+                    Array.from(profiles), handedness, controllerType
                 );
                 this.registeredIds.add(id);
                 this.lastPoses.set(id, { pos, rot });
+                this.lastWrittenPoses.set(id, { pos, rot });
+                this.lastGateTime.set(id, timestamp);
                 continue;
             }
 
@@ -195,8 +257,30 @@ class ControllerInputTracker {
             this.lastPoses.set(id, { pos, rot });
 
             const buttons = this._readButtons(timestamp, id, src, handedness);
-            this.c3d.dynamicObject.addInputSnapshot(id, pos, rot, buttons ?? undefined);
+            if (buttons) {
+                this._writeControllerSnapshot(id, pos, rot, timestamp, buttons);
+                continue;
+            }
+
+            this._writeGatedSnapshot(id, pos, rot, timestamp);
         }
+    }
+
+    private _writeGatedSnapshot(id: string, pos: number[], rot: number[], timestamp: number): void {
+        const lastGate = this.lastGateTime.get(id) ?? -Infinity;
+        if (timestamp - lastGate < CONTROLLER_SNAPSHOT_INTERVAL_MS) return;
+        this.lastGateTime.set(id, timestamp);
+
+        const lastWritten = this.lastWrittenPoses.get(id);
+        if (!lastWritten || hasMovedPastThreshold(lastWritten, pos, rot)) {
+            this._writeControllerSnapshot(id, pos, rot, timestamp);
+        }
+    }
+
+    private _writeControllerSnapshot(id: string, pos: number[], rot: number[], timestamp: number, buttons?: Record<string, ButtonState>): void {
+        this.c3d.dynamicObject.addInputSnapshot(id, pos, rot, buttons);
+        this.lastWrittenPoses.set(id, { pos, rot });
+        this.lastGateTime.set(id, timestamp);
     }
 
     private _readButtons(timestamp: number, id: string, src: XRInputSource, handedness: 'left' | 'right'): Record<string, ButtonState> | null {
@@ -265,7 +349,7 @@ class ControllerInputTracker {
         return changes;
     }
 
-    private _processHands(frame: XRFrame, refSpace: XRReferenceSpace): void {
+    private _processHands(timestamp: number, frame: XRFrame, refSpace: XRReferenceSpace): void {
         if (typeof (frame as any).getJointPose !== 'function') return;
         if (!this.xrSession) return;
 
@@ -284,13 +368,18 @@ class ControllerInputTracker {
 
             if (!this.registeredIds.has(id)) {
                 const meshname = handedness === 'left' ? 'handLeft' : 'handRight';
+                const controllerType = handedness === 'left' ? 'hand_left' : 'hand_right';
                 const name = handedness === 'left' ? 'Left Hand' : 'Right Hand';
-                this.c3d.dynamicObject.registerControllerObject(name, meshname, id, pos, rot, Array.from(src.profiles ?? []), handedness);
+                this.c3d.dynamicObject.registerControllerObject(
+                    name, meshname, id, pos, rot, Array.from(src.profiles ?? []), handedness, controllerType
+                );
                 this.registeredIds.add(id);
+                this.lastWrittenPoses.set(id, { pos, rot });
+                this.lastGateTime.set(id, timestamp);
                 continue;
             }
 
-            this.c3d.dynamicObject.addInputSnapshot(id, pos, rot);
+            this._writeGatedSnapshot(id, pos, rot, timestamp);
         }
     }
 

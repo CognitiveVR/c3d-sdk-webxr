@@ -244,7 +244,7 @@ test('input_profiles accumulates across controller churn (union, not overwrite)'
     expect(c3d.getDeviceProperties()['c3d.device.xr.input_profiles']).toBe('meta-quest-touch-plus');
 });
 
-test('Controller manifest carries raw input profiles, not a classified controllerType', () => {
+test('Controller manifest carries the raw input profiles and the controllerType', () => {
     const c3d = makeC3D();
 
     c3d.dynamicObject.registerControllerObject(
@@ -255,29 +255,62 @@ test('Controller manifest carries raw input profiles, not a classified controlle
         [0, 0, 0, 1],
         ['meta-quest-touch-plus', 'generic-trigger-squeeze-thumbstick'],
         'right',
+        'quest_plus_touch_right',
     );
 
-    const entry = c3d.dynamicObject.manifestEntries.find((e) => e.id === 'c3d_controller_right');
-    expect(entry).toBeDefined();
-    expect(entry.inputProfiles).toEqual(['meta-quest-touch-plus', 'generic-trigger-squeeze-thumbstick']);
-    expect(entry.controllerType).toBeUndefined();
+    const entry = c3d.dynamicObject._buildManifest()['c3d_controller_right'];
+    expect(entry).toEqual({
+        name: 'Right Controller',
+        mesh: 'QuestPlusTouchRight',
+        fileType: 'gltf',
+        controllerType: 'quest_plus_touch_right',
+        inputProfiles: ['meta-quest-touch-plus', 'generic-trigger-squeeze-thumbstick'],
+        properties: [{ controller: 'right' }],
+    });
 });
 
-test('registerControllerObject stays backward-compatible with a legacy string 6th arg', () => {
+test('A controller registered without a controllerType sends none', () => {
     const c3d = makeC3D();
 
-    // Older callers passed a classified controllerType STRING as the 6th argument. It must not
-    // break or land as a non-array value: the string is coerced to a single-element array.
+    c3d.dynamicObject.registerControllerObject(
+        'Right Controller', 'QuestPlusTouchRight', 'c3d_controller_right',
+        [0, 0, 0], [0, 0, 0, 1],
+        ['meta-quest-touch-plus'],
+        'right',
+    );
+
+    const entry = c3d.dynamicObject._buildManifest()['c3d_controller_right'];
+    expect(entry.inputProfiles).toEqual(['meta-quest-touch-plus']);
+    expect('controllerType' in entry).toBe(false);
+});
+
+test('registerControllerObject called as in 2.8.0 sends the string as controllerType, and as 2.9.0 did in inputProfiles', () => {
+    const c3d = makeC3D();
+
     c3d.dynamicObject.registerControllerObject(
         'Left Controller', 'GenericController', 'c3d_controller_left',
         [0, 0, 0], [0, 0, 0, 1],
-        'quest_plus_touch_left', // legacy string, not an array
+        'quest_plus_touch_left',
         'left',
     );
 
-    const entry = c3d.dynamicObject.manifestEntries.find((e) => e.id === 'c3d_controller_left');
-    expect(entry).toBeDefined();
+    const entry = c3d.dynamicObject._buildManifest()['c3d_controller_left'];
+    expect(entry.controllerType).toBe('quest_plus_touch_left');
     expect(entry.inputProfiles).toEqual(['quest_plus_touch_left']);
+});
+
+test('an explicit controllerType wins over a string 6th argument', () => {
+    const c3d = makeC3D();
+
+    c3d.dynamicObject.registerControllerObject(
+        'Left Controller', 'GenericController', 'c3d_controller_left',
+        [0, 0, 0], [0, 0, 0, 1],
+        'some-profile',
+        'left',
+        'hand_left',
+    );
+
+    expect(c3d.dynamicObject._buildManifest()['c3d_controller_left'].controllerType).toBe('hand_left');
 });
 
 test('setHMDType() is retained as a deprecated no-op that warns (no crash)', () => {

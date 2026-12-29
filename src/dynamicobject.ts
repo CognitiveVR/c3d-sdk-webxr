@@ -19,6 +19,7 @@ export interface ManifestEntry {
     name: string;
     mesh: string;
     fileType: string;
+    controllerType?: string;
     inputProfiles?: string[];
     properties?: Array<Record<string, any>>;
 }
@@ -52,6 +53,7 @@ interface ManifestPayloadEntry {
     name: string;
     mesh: string;
     fileType: string;
+    controllerType?: string;
     inputProfiles?: string[];
     properties?: Array<Record<string, any>>;
 }
@@ -157,7 +159,7 @@ class DynamicObject {
         this.addSnapshot(customid, position, rotation, scale, props);
 
         if (this.core.isSessionActive && (this.snapshots.length + this.manifestEntries.length >= this.core.config.dynamicDataLimit)) {
-            this.sendData();
+            this.sendData().catch(err => console.warn('DynamicObject.sendData failed', err));
         }
         return customid;
     }
@@ -195,7 +197,7 @@ class DynamicObject {
                 }
                 this.addSnapshot(existing.id, position, rotation, scale, [{ "enabled": true }]);
                 if (this.core.isSessionActive && (this.snapshots.length + this.manifestEntries.length >= this.core.config.dynamicDataLimit)) {
-                    this.sendData();
+                    this.sendData().catch(err => console.warn('DynamicObject.sendData failed', err));
                 }
             }
             console.warn(`DynamicObject.registerObject: "${name}" + "${meshname}" already registered in this scene; returning existing id.`);
@@ -212,7 +214,7 @@ class DynamicObject {
         this.addSnapshot(newObjectId.id, position, rotation, scale, props);
 
         if (this.core.isSessionActive && (this.snapshots.length + this.manifestEntries.length >= this.core.config.dynamicDataLimit)) {
-            this.sendData();
+            this.sendData().catch(err => console.warn('DynamicObject.sendData failed', err));
         }
         return newObjectId.id;
     }
@@ -260,7 +262,7 @@ class DynamicObject {
         this.snapshots.push(snapshot);
 
         if (this.core.isSessionActive && (this.snapshots.length + this.manifestEntries.length >= this.core.config.dynamicDataLimit)) {
-            this.sendData();
+            this.sendData().catch(err => console.warn('DynamicObject.sendData failed', err));
         }
     }
 
@@ -316,7 +318,7 @@ class DynamicObject {
             this.jsonPart++;
 
             this.network.networkCall('dynamics', sendJson)
-                .then(res => (res === 200) ? resolve(200) : reject(res));
+                .then(res => (res === 200) ? resolve(200) : reject(res), err => reject(err));
             
             this.manifestEntries = [];
             this.snapshots = [];
@@ -332,6 +334,7 @@ class DynamicObject {
                 mesh: element.mesh,
                 fileType: "gltf"
             };
+            if (element.controllerType) entry.controllerType = element.controllerType;
             if (element.inputProfiles?.length) entry.inputProfiles = element.inputProfiles;
             if (element.properties) entry.properties = element.properties;
             manifest[element.id] = entry;
@@ -375,15 +378,14 @@ class DynamicObject {
     registerControllerObject(
         name: string, meshname: string, customid: string,
         position: number[], rotation: number[],
-        inputProfiles: string[] | string, handedness: 'left' | 'right'
+        inputProfiles: string[] | string, handedness: 'left' | 'right',
+        controllerType?: string
     ): string {
-        // Backward compatibility: the 6th argument was previously a classified `controllerType`
-        // string. That classification was removed in favor of raw WebXR input profiles, but this
-        // method is publicly reachable, so accept a string too and coerce it to a single-element
-        // array — older callers keep working and never write a non-array `inputProfiles` value.
+        // A string 6th argument is the 2.8.0 call shape, where it was the controllerType.
         const profiles: string[] = Array.isArray(inputProfiles)
             ? inputProfiles
             : (inputProfiles ? [inputProfiles] : []);
+        const type = controllerType ?? (typeof inputProfiles === 'string' ? inputProfiles : undefined);
 
         for (let i = 0; i < this.objectIds.length; i++) {
             if (this.objectIds[i].id === customid) {
@@ -399,6 +401,7 @@ class DynamicObject {
             name,
             mesh: meshname,
             fileType: 'gltf',
+            controllerType: type,
             inputProfiles: profiles,
             properties: [{ controller: handedness }],
         };
@@ -408,7 +411,7 @@ class DynamicObject {
         this.addSnapshot(customid, position, rotation, null, [{ enabled: true }]);
 
         if (this.core.isSessionActive && (this.snapshots.length + this.manifestEntries.length >= this.core.config.dynamicDataLimit)) {
-            this.sendData();
+            this.sendData().catch(err => console.warn('DynamicObject.sendData failed', err));
         }
         return customid;
     }
@@ -427,7 +430,7 @@ class DynamicObject {
         this.snapshots.push(snapshot);
 
         if (this.core.isSessionActive && (this.snapshots.length + this.manifestEntries.length >= this.core.config.dynamicDataLimit)) {
-            this.sendData();
+            this.sendData().catch(err => console.warn('DynamicObject.sendData failed', err));
         }
     }
 

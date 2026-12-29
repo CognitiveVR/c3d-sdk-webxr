@@ -1,10 +1,6 @@
 /**
- * Unit coverage for ControllerInputTracker's mesh resolution (C3D-1726).
- *
- * `resolveControllerMesh` is rendering config only — it picks the dashboard mesh from raw
- * WebXR profiles and must NOT classify controller identity (that now rides on the raw
- * `inputProfiles` sent alongside). These tests lock in: correct handed mesh, specific-
- * before-generic profile matching, and the mesh-only `fallbackController` behavior.
+ * Unit coverage for ControllerInputTracker's mesh resolution: correct handed mesh,
+ * specific-before-generic profile matching, and the `fallbackController` behavior.
  */
 import { resolveControllerMesh } from '../src/utils/ControllerInputTracker';
 

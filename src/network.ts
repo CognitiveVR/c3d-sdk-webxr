@@ -7,6 +7,13 @@ export interface QuestionSet {
     [key: string]: unknown;
 }
 
+export interface BinaryResponse {
+    status: number;
+    text: string;
+}
+
+const NETWORK_TIMEOUT_MS = 30_000;
+
 class Network {
     private core: typeof Core;
 
@@ -64,7 +71,9 @@ class Network {
             }
             // -----------------------------
 
-            const options = {
+            // Runtimes without AbortController (old embedded WebViews) get no timeout.
+            const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            const options: Record<string, unknown> = {
                 method: 'post',
                 headers: {
                     'Authorization': `APIKEY:DATA ${this.core.config.APIKey}`,
@@ -72,19 +81,102 @@ class Network {
                 },
                 body: JSON.stringify(content)
             };
+            if (controller) {
+                options.signal = controller.signal;
+            }
 
             if (this.isOnline()) {
+                let timedOut = false;
+                const timeoutId = controller
+                    ? setTimeout(() => {
+                        timedOut = true;
+                        controller.abort();
+                    }, NETWORK_TIMEOUT_MS)
+                    : undefined;
+
                 fetch(path, options)
-                    .then(res => resolve(res.status))
+                    .then(res => {
+                        clearTimeout(timeoutId);
+                        resolve(res.status);
+                    })
                     .catch(err => {
+                        clearTimeout(timeoutId);
                         console.error('Network error:', err);
-                        reject(err);
+                        reject(timedOut
+                            ? new Error(`Network.networkCall timed out after ${NETWORK_TIMEOUT_MS} ms: ${path}`)
+                            : err);
                     });
             } else {
                 const message = 'Network.networkCall failed: please check internet connection.';
                 console.log(message);
                 resolve(message);
             }
+        });
+    }
+
+    /**
+     * Post a packed Cap'n Proto body to a binary session route of the given scene version.
+     * Resolves with the status and, when it is not 200, the response's text; status 0 means
+     * the browser reports no connection and nothing was sent.
+     */
+    networkCallBinary(suburl: string, sceneId: string, versionNumber: string, body: Uint8Array, keepalive = false): Promise<BinaryResponse> {
+        return new Promise((resolve, reject) => {
+            if (!sceneId || !versionNumber) {
+                reject('no scene selected');
+                return;
+            }
+            if (!this.isOnline()) {
+                resolve({ status: 0, text: 'no internet connection' });
+                return;
+            }
+
+            const path = `https://${this.core.config.networkHost}/v${this.core.config.networkVersion}/${suburl}/${sceneId}?version=${versionNumber}`;
+            if (this.core.config.LOG) {
+                console.log(`[C3D] Sending ${suburl} (${body.length} bytes) to ${path}`);
+            }
+
+            const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            const options: Record<string, unknown> = {
+                method: 'post',
+                headers: {
+                    'Authorization': `APIKEY:DATA ${this.core.config.APIKey}`,
+                    'Content-Type': 'application/octet-stream'
+                },
+                body
+            };
+            if (controller) {
+                options.signal = controller.signal;
+            }
+            if (keepalive) {
+                options.keepalive = true;
+            }
+            let timedOut = false;
+            const timeoutId = setTimeout(() => {
+                timedOut = true;
+                if (controller) { controller.abort(); }
+                reject(new Error(`Network.networkCallBinary timed out after ${NETWORK_TIMEOUT_MS} ms: ${path}`));
+            }, NETWORK_TIMEOUT_MS);
+
+            fetch(path, options)
+                .then(res => {
+                    if (res.status === 200) {
+                        return { status: 200, text: '' };
+                    }
+                    return res.text().then(
+                        text => ({ status: res.status, text }),
+                        () => ({ status: res.status, text: '' })
+                    );
+                })
+                .then(response => {
+                    clearTimeout(timeoutId);
+                    resolve(response);
+                })
+                .catch(err => {
+                    clearTimeout(timeoutId);
+                    reject(timedOut
+                        ? new Error(`Network.networkCallBinary timed out after ${NETWORK_TIMEOUT_MS} ms: ${path}`)
+                        : err);
+                });
         });
     }
 
