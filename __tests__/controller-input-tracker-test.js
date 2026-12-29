@@ -9,7 +9,7 @@ import ControllerInputTracker from '../src/utils/ControllerInputTracker';
 
 const FRAME_MS = 16.7;
 
-function createRig({ hand = false } = {}) {
+function createRig({ hand = false, handedness = 'left', profiles = ['meta-quest-touch-plus'] } = {}) {
     const time = { now: 0 };
     const pose = { position: { x: 0, y: 0, z: 0 }, orientation: { x: 0, y: 0, z: 0, w: 1 } };
     const trigger = { value: 0, pressed: false };
@@ -27,10 +27,10 @@ function createRig({ hand = false } = {}) {
     };
 
     const source = {
-        handedness: 'left',
+        handedness,
         targetRayMode: 'tracked-pointer',
         gripSpace: {},
-        profiles: ['meta-quest-touch-plus'],
+        profiles,
         gamepad: {
             mapping: 'xr-standard',
             buttons: [trigger, { value: 0, pressed: false }, { value: 0, pressed: false }, { value: 0, pressed: false }],
@@ -81,6 +81,32 @@ test.each(['controller', 'hand'])('a still %s registers once and writes no pose 
     expect(rig.c3d.dynamicObject.registerControllerObject).toHaveBeenCalledTimes(1);
     const poseOnly = rig.snapshots().filter(call => call[3] === undefined);
     expect(poseOnly).toHaveLength(0);
+});
+
+test.each([
+    ['controller', 'left', 'quest_plus_touch_left'],
+    ['controller', 'right', 'quest_plus_touch_right'],
+    ['hand', 'left', 'hand_left'],
+    ['hand', 'right', 'hand_right'],
+])('a %s on the %s registers with the 2.8.0 controllerType %s', (input, handedness, controllerType) => {
+    const rig = createRig({ hand: input === 'hand', handedness });
+    rig.start();
+    rig.frames(1);
+    const args = rig.c3d.dynamicObject.registerControllerObject.mock.calls[0];
+    expect(args[5]).toEqual(['meta-quest-touch-plus']);
+    expect(args[6]).toBe(handedness);
+    expect(args[7]).toBe(controllerType);
+});
+
+test('an unrecognised controller registers with the 2.8.0 unknown controllerType', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const rig = createRig({ handedness: 'right', profiles: ['some-unknown'] });
+    rig.start();
+    rig.frames(1);
+    const args = rig.c3d.dynamicObject.registerControllerObject.mock.calls[0];
+    expect(args[1]).toBe('GenericController');
+    expect(args[7]).toBe('unknown_controller_right');
+    warn.mockRestore();
 });
 
 test('a single 0.02 m move is written once, at the next gate boundary', () => {
