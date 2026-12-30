@@ -16,6 +16,8 @@ export interface SessionProperties {
 export class CognitiveVRAnalyticsCore {
     public config: typeof Config;
     public isSessionActive: boolean;
+    /** From the end of a session until the next startSession(): the getters store nothing, so a read cannot set the next session's id or start. */
+    public betweenSessions: boolean;
     public sceneData: SceneConfig;
     public userId: string;
     public deviceId: string;
@@ -29,6 +31,7 @@ export class CognitiveVRAnalyticsCore {
     constructor() {
         this.config = Config;
         this.isSessionActive = false;
+        this.betweenSessions = false;
         this.sceneData = this.getCurrentScene();
         this.userId = '';
         this.deviceId = '';
@@ -78,10 +81,10 @@ export class CognitiveVRAnalyticsCore {
     }
 
     getSessionTimestamp(): number{
-        if (!this.sessionTimestamp) {
-            this.sessionTimestamp = Math.floor(this.getTimestamp());
-        }
-        return this.sessionTimestamp;
+        if (this.sessionTimestamp) { return this.sessionTimestamp; }
+        const timestamp = Math.floor(this.getTimestamp());
+        if (!this.betweenSessions) { this.sessionTimestamp = timestamp; }
+        return timestamp;
     }
 
     getCurrentScene(): SceneConfig {
@@ -120,10 +123,10 @@ export class CognitiveVRAnalyticsCore {
     }
 
     getSessionId(): string {
-        if (!this.sessionId) {
-            this.sessionId = `${this.sessionTimestamp}_${this.deviceId}`;
-        }
-        return this.sessionId;
+        if (this.sessionId) { return this.sessionId; }
+        const id = `${this.sessionTimestamp}_${this.deviceId}`;
+        if (!this.betweenSessions) { this.sessionId = id; }
+        return id;
     }
 
     getSceneData(sceneName: string, sceneId: string, versionNumber: string): SceneConfig {

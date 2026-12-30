@@ -106,11 +106,13 @@ class GazeTracker {
             }
 
             const payload = this._createPayload(newOrChangedProperties);
+            // Ending the session replaces this object, so a late response cannot mark the next session's properties as sent.
+            const sentSessionProperties = this.core.sentSessionProperties;
 
             this.network.networkCall('gaze', payload)
                 .then(res => {
                     if (res === 200) {
-                        this.core.sentSessionProperties = { ...this.core.sentSessionProperties, ...newOrChangedProperties };
+                        Object.assign(sentSessionProperties, newOrChangedProperties);
                         resolve(res as number);
                     } else {
                         reject(res);

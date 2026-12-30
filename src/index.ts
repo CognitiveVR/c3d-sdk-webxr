@@ -70,6 +70,7 @@ class C3D {
   private _automaticSendTimer: ReturnType<typeof setInterval> | null = null;
   private _automaticSendInFlight = false;
   private _automaticSendWarned = false;
+  private _sessionEnding: Promise<number | string> | null = null;
   private _gazeRaycaster: (() => GazeHitData | null) | null;
 
   constructor(settings?: C3DConstructorSettings, renderer: any = null) { 
@@ -238,6 +239,7 @@ class C3D {
 
   async startSession(xrSession: XRSession | null = null): Promise<boolean> {
     if (this.core.isSessionActive) { return false; }
+    this.core.betweenSessions = false;
 
     if (this.core.lobbyId) {
       this.core.setLobbyId(this.core.lobbyId);
@@ -375,12 +377,21 @@ class C3D {
     }
   }
   
+  /**
+   * Ends the session and sends its remaining data. Rejects when some of it was not stored; the
+   * session is over either way, and startSession() can be called again. A call made while the
+   * session is already ending gets the same result.
+   */
   endSession(): Promise<number | string> {
+    if (!this._sessionEnding) {
+      if (!this.core.isSessionActive) { return Promise.reject('session is not active'); }
+      this._sessionEnding = this._endActiveSession().finally(() => { this._sessionEnding = null; });
+    }
+    return this._sessionEnding;
+  }
+
+  private _endActiveSession(): Promise<number | string> {
     return new Promise((resolve, reject) => {
-      if (!this.core.isSessionActive) {
-        reject('session is not active');
-        return;
-      }
       this._stopAutomaticSend();
       this.fpsTracker.stop();  
       this.adapterManagesFPS = false;
@@ -416,28 +427,28 @@ class C3D {
       const sending = this.sendData();
       this.endingSession = false;
       sending
-        .then(res => {
-          this.core.setSessionTimestamp = 0;
-          this.core.setSessionId = '';
-          this.core.setSessionStatus = false;
-          this._stopAutomaticSend();
-          this.core.resetNewUserDeviceProperties();
-
-          this.gaze.endSession();
-          this.customEvent.endSession();
-          this.sensor.endSession();
-          this.dynamicObject.endSession();
-          this.clips.endSession();
-
-          resolve(res);
-        })
         .catch(err => {
-          if (this.core.isSessionActive) {
-            this._startAutomaticSend();
-          }
-          reject(err);
-        });
+          console.warn('C3D: the session ended, but not all held data was sent. Any events, gaze, sensor or dynamic object data that failed to send is lost; clips waiting to be sent again, from this session or an earlier one, are kept.', err);
+          throw err;
+        })
+        .finally(() => this._resetSession())
+        .then(resolve, reject);
     });
+  }
+
+  private _resetSession(): void {
+    this.core.setSessionTimestamp = 0;
+    this.core.setSessionId = '';
+    this.core.setSessionStatus = false;
+    this.core.betweenSessions = true;
+    this._stopAutomaticSend();
+    this.core.resetNewUserDeviceProperties();
+
+    this.gaze.endSession();
+    this.customEvent.endSession();
+    this.sensor.endSession();
+    this.dynamicObject.endSession();
+    this.clips.endSession();
   }
 
   getCurrentInputType(): 'hand' | 'controller' | 'none' {
