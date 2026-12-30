@@ -162,11 +162,9 @@ button) — so use one of the in-session methods above while immersed.
   (`sendData()`) rejects on any non-200 response, which surfaces here as a
   rejected `endSession()` promise. Device signals were still captured
   correctly (they don't depend on the network call succeeding) — only the
-  server-side record of the session is missing. Note that because the
-  underlying flush failed, the SDK does **not** reset its internal
-  "session active" flag or clear `c3d.core.sessionProperties`; if you hit
-  this, reload the page before starting a new session rather than reusing the
-  same page.
+  server-side record of the session is missing. The
+  session is over all the same, so you can start another without reloading
+  the page.
 - **"Not configured for env ..."** banner — copy `.env.example` to `.env`,
   fill it in, and re-run `node examples/validation-app/generate-config.mjs`.
 - **`window.C3D is not defined`** — run `npm run build` from the repo root

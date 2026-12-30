@@ -58,7 +58,6 @@ interface Part {
     body: Uint8Array;
     sceneId: string;
     versionNumber: string;
-    session: number;
     attempts: number;
     notBeforeMilliseconds: number;
 }
@@ -257,7 +256,6 @@ class Clips {
     private inFlight: Set<Promise<Outcome>> = new Set();
     private keepaliveBytesInFlight = 0;
     private endedAtPageHide: Map<string, boolean> = new Map();
-    private session = 0;
     private part = 1;
     public batchedClips: ClipRecord[] = [];
 
@@ -376,16 +374,18 @@ class Clips {
      * sent again later. A part the server refuses is dropped with a warning.
      * keepalive (the session is ending or the page is going away) sends every held part now,
      * including those inside their retry delay, with keepalive while the budget allows.
+     * With no session active, only parts left by an ended session are sent.
      */
     sendData(keepalive = false): Promise<number | string> {
-        if (!this.core.isSessionActive) {
+        const active = this.core.isSessionActive;
+        if (!active && this.pending.length + this.inFlight.size === 0) {
             return Promise.resolve('Clips.sendData failed: no session active');
         }
-        if (this.batchedClips.length > 0 && (!this.core.sceneData.sceneId || !this.core.sceneData.versionNumber)) {
+        if (active && this.batchedClips.length > 0 && (!this.core.sceneData.sceneId || !this.core.sceneData.versionNumber)) {
             return Promise.reject('no scene selected');
         }
         try {
-            while (this.batchedClips.length > 0) {
+            while (active && this.batchedClips.length > 0) {
                 const clips = this.batchedClips.splice(0, Math.min(this.batchSize(), MOST_CLIPS_PER_PART));
                 this.encodeParts(clips);
             }
@@ -410,12 +410,14 @@ class Clips {
             });
     }
 
+    /** Parts not stored yet stay queued: each carries its own session and scene. */
     endSession(): void {
-        this.session++;
+        if (this.batchedClips.length > 0) {
+            console.warn(`C3D: ${this.batchedClips.length} clips were dropped: the session ended with no scene to send them to`);
+        }
         this.open.clear();
         this.usedIds.clear();
         this.endedAtPageHide.clear();
-        this.pending = [];
         this.batchedClips = [];
         this.part = 1;
     }
@@ -469,7 +471,6 @@ class Clips {
             body,
             sceneId: this.core.sceneData.sceneId,
             versionNumber: this.core.sceneData.versionNumber,
-            session: this.session,
             attempts: 0,
             notBeforeMilliseconds: 0,
         });
@@ -488,10 +489,6 @@ class Clips {
     }
 
     private retry(part: Part, reason: unknown, counted = true): Outcome {
-        if (part.session !== this.session) {
-            console.warn(`C3D: clips part ${part.part} of an ended session was not stored`, reason);
-            return { stored: true };
-        }
         if (counted) {
             part.attempts++;
             part.notBeforeMilliseconds = Date.now() + RETRY_AFTER_MILLISECONDS;
@@ -520,15 +517,16 @@ class Clips {
     }
 
     private onPageHide = (): void => {
-        if (!this.core.isSessionActive) { return; }
-        const open = Array.from(this.open.keys());
-        const ended = this.endOpenClips();
-        open.forEach(id => this.endedAtPageHide.set(id, ended.indexOf(id) !== -1));
+        if (this.core.isSessionActive) {
+            const open = Array.from(this.open.keys());
+            const ended = this.endOpenClips();
+            open.forEach(id => this.endedAtPageHide.set(id, ended.indexOf(id) !== -1));
+        }
         this.sendData(true).catch(err => console.warn('Clips.sendData failed', err));
     };
 
     private onVisibilityChange = (): void => {
-        if (!this.core.isSessionActive || document.visibilityState !== 'hidden') { return; }
+        if (document.visibilityState !== 'hidden') { return; }
         this.sendData(true).catch(err => console.warn('Clips.sendData failed', err));
     };
 }

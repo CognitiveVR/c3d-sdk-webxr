@@ -126,15 +126,14 @@ test.each([Infinity, NaN])('l3: automaticSendInterval %p disables the timer', as
     expect(c3d.sendData).not.toHaveBeenCalled();
 });
 
-test('l4: a failed final send leaves the session active and the timer running', async () => {
+test('l4: a failed final send leaves no timer running', async () => {
     const c3d = await startSession({ automaticSendInterval: 1 }, { mockSend: false });
     const networkCall = stubStreamNetworks(c3d);
     networkCall.mockResolvedValueOnce(500);
-    await expect(c3d.endSession()).rejects.toBeDefined();
-    expect(c3d.core.isSessionActive).toBe(true);
+    await expect(c3d.endSession()).rejects.toBe(500);
     const sendData = jest.spyOn(c3d, 'sendData').mockResolvedValue(200);
-    await jest.advanceTimersByTimeAsync(1000);
-    expect(sendData).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(60000);
+    expect(sendData).not.toHaveBeenCalled();
 });
 
 test('l2: an idle session posts no empty events batch', async () => {
@@ -146,40 +145,21 @@ test('l2: an idle session posts no empty events batch', async () => {
     expect(networkCall.mock.calls.filter(([url]) => url === 'events')).toHaveLength(0);
 });
 
-test('l1: concurrent endSession calls where one rejects leave no timer running', async () => {
+test.each([200, 500])('l1: concurrent endSession calls share one end when the final send answers %p', async (status) => {
     const c3d = await startSession({ automaticSendInterval: 1 }, { mockSend: false });
     const networkCall = stubStreamNetworks(c3d);
-    let status = 200;
-    networkCall.mockImplementation(() => Promise.resolve(status));
-    const first = c3d.endSession();
-    status = 500;
-    const second = c3d.endSession();
-    const results = await Promise.allSettled([first, second]);
-    expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
-    expect(c3d.core.isSessionActive).toBe(false);
-    const sendData = jest.spyOn(c3d, 'sendData').mockResolvedValue(200);
-    await jest.advanceTimersByTimeAsync(60000);
-    expect(sendData).not.toHaveBeenCalled();
-});
-
-test('l1b: the success path stops a timer restarted by a racing rejection', async () => {
-    const c3d = await startSession({ automaticSendInterval: 1 }, { mockSend: false });
-    const networkCall = stubStreamNetworks(c3d);
-    let delayed = true;
-    networkCall.mockImplementation(() => (delayed
-        ? new Promise((resolve) => setTimeout(() => resolve(200), 50))
-        : Promise.resolve(500)));
-    const first = c3d.endSession();
-    delayed = false;
-    const second = c3d.endSession();
-    const settled = Promise.allSettled([first, second]);
+    networkCall.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(status), 50)));
+    const settled = Promise.allSettled([c3d.endSession(), c3d.endSession()]);
     await jest.advanceTimersByTimeAsync(50);
-    const results = await settled;
-    expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+    const outcome = status === 200 ? { status: 'fulfilled', value: 200 } : { status: 'rejected', reason: 500 };
+    expect(await settled).toEqual([outcome, outcome]);
+    const events = networkCall.mock.calls.filter(([url]) => url === 'events').flatMap(([, payload]) => payload.data);
+    expect(events.filter(({ name }) => name === 'c3d.sessionEnd')).toHaveLength(1);
     expect(c3d.core.isSessionActive).toBe(false);
     const sendData = jest.spyOn(c3d, 'sendData').mockResolvedValue(200);
     await jest.advanceTimersByTimeAsync(60000);
     expect(sendData).not.toHaveBeenCalled();
+    await expect(c3d.endSession()).rejects.toBe('session is not active');
 });
 
 test('l2: a batch-size send with a rejecting network warns and leaves no unhandled rejection', async () => {

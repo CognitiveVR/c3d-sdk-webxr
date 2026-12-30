@@ -425,26 +425,32 @@ describe('resends', () => {
         answer({ status: 503, text: () => Promise.resolve('') });
         await expect(ending).rejects.toMatch(/will be sent again/);
         await automatic;
-        expect(c3d.isSessionActive()).toBe(true);
-        respond = ok;
-        jest.advanceTimersByTime(RETRY_AFTER);
-        await c3d.endSession();
-        expect(sentParts().map((part) => part.clips[0].id)).toEqual(['flying', 'flying']);
-    });
-
-    test('a part of an ended session is never sent in the next one', async () => {
-        const c3d = await startSession();
-        let answer;
-        respond = (url) => (url.includes('/capnp/clips/') ? new Promise((resolve) => { answer = resolve; }) : ok());
-        c3d.clips.sendClip({ clipId: 'old', startTimeSeconds: NOW_SECONDS - 1, endTimeSeconds: NOW_SECONDS });
-        const sending = c3d.clips.sendData();
-        c3d.clips.endSession();
-        answer({ status: 503, text: () => Promise.resolve('') });
-        await sending;
+        expect(c3d.isSessionActive()).toBe(false);
         respond = ok;
         jest.advanceTimersByTime(RETRY_AFTER);
         await c3d.clips.sendData();
-        expect(sentParts().map((part) => part.clips[0].id)).toEqual(['old']);
+        expect(sentParts().map((part) => part.clips[0].id)).toEqual(['flying', 'flying']);
+    });
+
+    test('a part of an ended session is sent again with the next one, under its own session id', async () => {
+        const c3d = await startSession();
+        const endedSessionId = c3d.getSessionId();
+        let answer;
+        respond = (url) => (url.includes('/capnp/clips/') ? new Promise((resolve) => { answer = resolve; }) : ok());
+        c3d.clips.sendClip({ clipId: 'old', startTimeSeconds: NOW_SECONDS - 1, endTimeSeconds: NOW_SECONDS });
+        const ending = c3d.endSession();
+        await jest.advanceTimersByTimeAsync(0);
+        answer({ status: 503, text: () => Promise.resolve('') });
+        await expect(ending).rejects.toMatch(/will be sent again/);
+        respond = ok;
+        jest.advanceTimersByTime(RETRY_AFTER);
+        await c3d.startSession(null);
+        c3d.clips.sendClip({ clipId: 'new', startTimeSeconds: NOW_SECONDS - 1, endTimeSeconds: NOW_SECONDS });
+        await c3d.sendData();
+        const parts = sentParts();
+        expect(parts.map((part) => part.clips[0].id)).toEqual(['old', 'old', 'new']);
+        expect(parts.map((part) => part.header.sessionId)).toEqual([endedSessionId, endedSessionId, c3d.getSessionId()]);
+        expect(c3d.getSessionId()).not.toBe(endedSessionId);
     });
 });
 
@@ -469,16 +475,16 @@ describe('the end of a session', () => {
         expect(console.warn).toHaveBeenCalledWith(expect.stringContaining(`clip ${id} was left out`));
     });
 
-    test('a failed clips part keeps the session open, and the next endSession sends it again', async () => {
+    test('a failed clips part ends the session and stays queued until it is stored', async () => {
         const c3d = await startSession();
         c3d.clips.sendClip({ clipId: 'last', startTimeSeconds: NOW_SECONDS - 1, endTimeSeconds: NOW_SECONDS });
         respond = (url) => (url.includes('/capnp/clips/') ? status(503)() : ok());
         await expect(c3d.endSession()).rejects.toBeDefined();
-        expect(c3d.isSessionActive()).toBe(true);
+        expect(c3d.isSessionActive()).toBe(false);
         respond = ok;
         jest.advanceTimersByTime(RETRY_AFTER);
-        await c3d.endSession();
-        expect(c3d.isSessionActive()).toBe(false);
+        await expect(c3d.clips.sendData()).resolves.toBe(200);
+        await expect(c3d.clips.sendData()).resolves.toMatch(/no session active/);
         expect(sentParts().map((part) => part.clips[0].id)).toEqual(['last', 'last']);
     });
 });
