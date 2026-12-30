@@ -36,6 +36,8 @@ import {
   getInputProfiles,
   getEnabledFeatures,
   hasTrackedControllers,
+  captureSessionModes,
+  getSessionMode,
   XRSessionManager as XRSessionManagerType,
   GazeHitData
 } from './utils/webxr';
@@ -81,6 +83,7 @@ class C3D {
 
     this.xrSessionManager = null; 
     this._gazeRaycaster = null;
+    captureSessionModes();
 
     this.setUserProperty("c3d.version", this.core.config.SDKVersion);
     this.lastInputType = 'none';
@@ -278,7 +281,7 @@ class C3D {
       }
 
       const referenceSpace = sessionInfo ? sessionInfo.referenceSpace : null;
-      const sessionMode = sessionInfo ? sessionInfo.sessionMode : null;
+      const sessionMode = getSessionMode(xrSession);
       const referenceSpaceType = sessionInfo ? sessionInfo.referenceSpaceType : null;
 
       if (sessionMode) {

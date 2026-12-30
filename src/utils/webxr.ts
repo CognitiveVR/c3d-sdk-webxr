@@ -83,7 +83,10 @@ export class XRSessionManager {
 
       this.sessionMode = getSessionMode(this.xrSession);
 
-      const preferredReferenceSpaces = this.sessionMode === 'immersive-ar'
+      // Keyed on the runtime-reported mode only: standard browsers never report one, so an AR app
+      // that was granted local-floor keeps the floor-origin poses it renders with.
+      const isReportedAR = getReportedMode(this.xrSession) === 'immersive-ar';
+      const preferredReferenceSpaces = isReportedAR
           ? ['local', 'local-floor']
           : ['local-floor', 'local'];
 
@@ -98,7 +101,7 @@ export class XRSessionManager {
       console.log(`Cog3D-XR-Session-Manager: Using "${this.referenceSpaceType}" for ${this.sessionMode || 'xr'} gaze tracking.`);
 
       // 2. Try to get bounded-floor for boundary tracking (optional)
-      if (this.sessionMode !== 'immersive-ar') {
+      if (!isReportedAR) {
           try {
               this.boundedReferenceSpace = await this.xrSession.requestReferenceSpace('bounded-floor');
               console.log('Cog3D-XR-Session-Manager: "bounded-floor" available for boundary tracking.');
@@ -192,10 +195,51 @@ export class XRSessionManager {
   }
 }
 
-export const getSessionMode = (xrSession: XRSession): XRSessionModeValue | null => {
-    const sessionWithMode = xrSession as unknown as { mode?: XRSessionModeValue };
-    return sessionWithMode.mode || null;
+const requestedModes = new WeakMap<object, XRSessionModeValue>();
+const wrappedMethods = new WeakSet<object>();
+
+// XRSession does not expose its mode, so remember the one passed to navigator.xr when the session
+// was obtained. Only sessions requested after this call are known.
+export const captureSessionModes = (): void => {
+    const xr = typeof navigator === 'undefined' ? null : (navigator as unknown as { xr?: any }).xr;
+    if (!xr) return;
+
+    for (const name of ['requestSession', 'offerSession']) {
+        const original = xr[name];
+        if (typeof original !== 'function' || wrappedMethods.has(original)) continue;
+
+        const wrapper = function (this: unknown, mode: XRSessionModeValue, ..._rest: unknown[]) {
+            const pending = original.apply(this, arguments);
+            if (typeof pending?.then !== 'function') return pending;
+            // Return the chained promise: a handler on a side branch would mark the original as
+            // handled, and the browser would stop reporting rejections the app leaves unhandled.
+            return pending.then((session: unknown) => {
+                if (session !== null && typeof session === 'object') requestedModes.set(session, mode);
+                return session;
+            });
+        };
+
+        try {
+            // Patch the object that defines the method, so later patches by other libraries still apply.
+            let owner = xr;
+            while (!Object.prototype.hasOwnProperty.call(owner, name)) owner = Object.getPrototypeOf(owner);
+            owner[name] = wrapper;
+            wrappedMethods.add(wrapper);
+        } catch (error) {
+            console.warn(`Cog3D-XR-Session-Manager: Could not observe navigator.xr.${name}. The XR session mode will not be recorded.`, error);
+        }
+    }
 };
+
+// On load, for apps that construct C3D after requesting the session; the constructor calls it again
+// in case navigator.xr was installed or replaced since.
+captureSessionModes();
+
+const getReportedMode = (xrSession: XRSession): XRSessionModeValue | null =>
+    (xrSession as unknown as { mode?: XRSessionModeValue }).mode || null;
+
+export const getSessionMode = (xrSession: XRSession): XRSessionModeValue | null =>
+    requestedModes.get(xrSession) || getReportedMode(xrSession);
 
 export const hasTrackedControllers = (inputSources: XRInputSourceArray | XRInputSource[]): boolean => {
     for (const source of inputSources) {

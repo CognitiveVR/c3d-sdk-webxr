@@ -82,6 +82,10 @@ It supports a wide range of development environments by providing multiple modul
 * **ES Module**: Modern module standard, used by most bundlers and modern Node.js.
 * **CommonJS**: Compatible with older Node.js environments.
 
+### XR session mode
+
+Browsers do not expose the mode of an `XRSession`, so the SDK observes `navigator.xr.requestSession()` and `navigator.xr.offerSession()` and sends the mode your app asked for as the session property `c3d.session.xr.mode` (`immersive-vr`, `immersive-ar` or `inline`). Load the SDK before your app requests or offers a session; otherwise the property is left out. If something replaces `navigator.xr` after the SDK loads, as a WebXR emulator or polyfill can, create your `C3D` instance after that and before the request.
+
 ### Using the core SDK without an engine adapter
 
 When you use an engine adapter (Three.js, Babylon.js, PlayCanvas, Wonderland), the adapter sets `c3d.app.engine` for you. If you use the **core SDK directly with no adapter** (plain WebXR/WebGL), the SDK now defaults `c3d.app.engine` to `"WebXR"` so your sessions are accepted by the analytics pipeline — its enrichment layer treats `c3d.app.engine` as a required property and drops sessions that omit it.
