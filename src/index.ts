@@ -239,6 +239,7 @@ class C3D {
 
   async startSession(xrSession: XRSession | null = null): Promise<boolean> {
     if (this.core.isSessionActive) { return false; }
+    this.core.betweenSessions = false;
 
     if (this.core.lobbyId) {
       this.core.setLobbyId(this.core.lobbyId);
@@ -439,6 +440,7 @@ class C3D {
     this.core.setSessionTimestamp = 0;
     this.core.setSessionId = '';
     this.core.setSessionStatus = false;
+    this.core.betweenSessions = true;
     this._stopAutomaticSend();
     this.core.resetNewUserDeviceProperties();
 

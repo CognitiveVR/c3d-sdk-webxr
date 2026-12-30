@@ -12,7 +12,7 @@ let respond;
 const status = (code) => () => Promise.resolve({ status: code, text: () => Promise.resolve('') });
 const bodies = (stream) => requests.filter(({ url }) => url.includes(`/v0/${stream}/`)).map(({ options }) => JSON.parse(options.body));
 
-async function startSession() {
+function construct() {
     let C3D;
     jest.isolateModules(() => {
         jest.doMock('../src/utils/environment', () => ({
@@ -29,6 +29,11 @@ async function startSession() {
     c3d.deviceIdPromise = null;
     c3d.deviceId = 'device-1';
     jest.spyOn(c3d.fpsTracker, 'start').mockImplementation(() => {});
+    return c3d;
+}
+
+async function startSession() {
+    const c3d = construct();
     await c3d.startSession(null);
     return c3d;
 }
@@ -147,4 +152,31 @@ test('endSession called with no session active does not answer for the session s
     c3d.startSession(null);
     expect(c3d.isSessionActive()).toBe(true);
     await expect(c3d.endSession()).resolves.toBe(200);
+});
+
+test('an id read while a later session is starting is the id it sends', async () => {
+    const c3d = await startSession();
+    await c3d.endSession();
+    requests = [];
+    jest.advanceTimersByTime(60000);
+    c3d.deviceIdPromise = new Promise((resolve) => setTimeout(resolve, 1200));
+    const starting = c3d.startSession(null);
+    const timestamp = c3d.getSessionTimestamp();
+    const id = c3d.getSessionId();
+    await jest.advanceTimersByTimeAsync(1200);
+    await starting;
+    await c3d.endSession();
+    expect(id).toBe(`${timestamp}_device-1`);
+    expect(bodies('events')[0].sessionid).toBe(id);
+});
+
+test('an id read before the first session starts is the id it sends', async () => {
+    const c3d = construct();
+    const timestamp = c3d.getSessionTimestamp();
+    const id = c3d.getSessionId();
+    jest.advanceTimersByTime(5000);
+    await c3d.startSession(null);
+    await c3d.endSession();
+    expect(id).toBe(`${timestamp}_device-1`);
+    expect(bodies('events')[0].sessionid).toBe(id);
 });
