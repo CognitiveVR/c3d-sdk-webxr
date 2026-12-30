@@ -77,11 +77,12 @@ export class CognitiveVRAnalyticsCore {
         };
     }
 
+    // Both getters store a value only while a session is active, so a read between sessions cannot set the next one's.
     getSessionTimestamp(): number{
-        if (!this.sessionTimestamp) {
-            this.sessionTimestamp = Math.floor(this.getTimestamp());
-        }
-        return this.sessionTimestamp;
+        if (this.sessionTimestamp) { return this.sessionTimestamp; }
+        const timestamp = Math.floor(this.getTimestamp());
+        if (this.isSessionActive) { this.sessionTimestamp = timestamp; }
+        return timestamp;
     }
 
     getCurrentScene(): SceneConfig {
@@ -120,10 +121,10 @@ export class CognitiveVRAnalyticsCore {
     }
 
     getSessionId(): string {
-        if (!this.sessionId) {
-            this.sessionId = `${this.sessionTimestamp}_${this.deviceId}`;
-        }
-        return this.sessionId;
+        if (this.sessionId) { return this.sessionId; }
+        const id = `${this.sessionTimestamp}_${this.deviceId}`;
+        if (this.isSessionActive) { this.sessionId = id; }
+        return id;
     }
 
     getSceneData(sceneName: string, sceneId: string, versionNumber: string): SceneConfig {

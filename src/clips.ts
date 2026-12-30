@@ -413,7 +413,7 @@ class Clips {
     /** Parts not stored yet stay queued: each carries its own session and scene. */
     endSession(): void {
         if (this.batchedClips.length > 0) {
-            console.warn(`C3D: ${this.batchedClips.length} clips were dropped: the session ended with no scene to send them to`);
+            console.warn(`C3D: ${this.batchedClips.length} clip(s) not sent before the session ended were dropped`);
         }
         this.open.clear();
         this.usedIds.clear();

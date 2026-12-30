@@ -133,7 +133,7 @@ c3d.clips.sendClip({
 
 ### Ending a session
 
-`endSession()` sends the data still held and resolves with `200`. It rejects when some of that data was not stored, for example with a wrong API key, a server error or no connection. The session is over either way, so you can call `startSession()` again without reloading the page. Events, gaze, sensor and dynamic object data that failed to send is not sent again, and the SDK logs a warning. Clips waiting to be sent again are kept, as described above.
+`endSession()` sends the data still held and resolves with `200`. It rejects when some of that data, including clips kept from an earlier session, was not stored, for example with a wrong API key, a server error or no connection. The session is over either way, so you can call `startSession()` again without reloading the page. To log which session failed, read `getSessionId()` before you call `endSession()`. Events, gaze, sensor and dynamic object data that failed to send is not sent again, and the SDK logs a warning. Clips waiting to be sent again are kept, as described above.
 
 ## Documentation 
 The **[Cognitive3D WebXR SDK documentation](http://docs.cognitive3d.com/webxr/get-started/)** explains how to integrate the SDK, track user experiences, export scenes, track dynamic objects, and more.

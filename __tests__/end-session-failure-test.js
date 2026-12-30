@@ -64,7 +64,7 @@ test.each([
 
     expect(c3d.isSessionActive()).toBe(false);
     expect(c3d.core.sessionProperties).toEqual({});
-    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('could not send all of its data'), reason);
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('not all held data was sent'), reason);
 
     respond = status(200);
     requests = [];
@@ -112,4 +112,39 @@ test('a gaze response that arrives after a failed end does not mark properties s
     await jest.advanceTimersByTimeAsync(0);
     await c3d.endSession();
     expect(bodies('gaze')[0].properties).toEqual({ level: 'one' });
+});
+
+test('reading the session id and timestamp after a failed end does not carry them into the next session', async () => {
+    const c3d = await startSession();
+    respond = status(500);
+    await c3d.endSession().catch(() => {
+        c3d.getSessionId();
+        c3d.getSessionTimestamp();
+    });
+
+    respond = status(200);
+    requests = [];
+    jest.advanceTimersByTime(600000);
+    await c3d.startSession(null);
+    const startSeconds = Math.floor(Date.now() / 1000);
+    expect(c3d.getSessionTimestamp()).toBe(startSeconds);
+    await c3d.endSession();
+    expect(bodies('events')[0].sessionid).toBe(`${startSeconds}_device-1`);
+});
+
+test('a clip sent while the final send is under way is reported as too late', async () => {
+    const c3d = await startSession();
+    const ending = c3d.endSession();
+    c3d.clips.sendClip({ startTimeSeconds: Date.now() / 1000 - 1, endTimeSeconds: Date.now() / 1000 });
+    await ending;
+    expect(console.warn).toHaveBeenCalledWith('C3D: 1 clip(s) not sent before the session ended were dropped');
+});
+
+test('endSession called with no session active does not answer for the session started right after', async () => {
+    const c3d = await startSession();
+    await c3d.endSession();
+    c3d.endSession().catch(() => {});
+    c3d.startSession(null);
+    expect(c3d.isSessionActive()).toBe(true);
+    await expect(c3d.endSession()).resolves.toBe(200);
 });

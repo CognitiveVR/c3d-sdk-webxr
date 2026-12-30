@@ -383,6 +383,7 @@ class C3D {
    */
   endSession(): Promise<number | string> {
     if (!this._sessionEnding) {
+      if (!this.core.isSessionActive) { return Promise.reject('session is not active'); }
       this._sessionEnding = this._endActiveSession().finally(() => { this._sessionEnding = null; });
     }
     return this._sessionEnding;
@@ -390,10 +391,6 @@ class C3D {
 
   private _endActiveSession(): Promise<number | string> {
     return new Promise((resolve, reject) => {
-      if (!this.core.isSessionActive) {
-        reject('session is not active');
-        return;
-      }
       this._stopAutomaticSend();
       this.fpsTracker.stop();  
       this.adapterManagesFPS = false;
@@ -430,7 +427,7 @@ class C3D {
       this.endingSession = false;
       sending
         .catch(err => {
-          console.warn('C3D: the session ended but could not send all of its data. Events, gaze, sensor and dynamic object data that failed to send is lost; clips waiting to be sent again are kept.', err);
+          console.warn('C3D: the session ended, but not all held data was sent. Any events, gaze, sensor or dynamic object data that failed to send is lost; clips waiting to be sent again, from this session or an earlier one, are kept.', err);
           throw err;
         })
         .finally(() => this._resetSession())
