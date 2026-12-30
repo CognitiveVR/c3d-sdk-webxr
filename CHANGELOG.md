@@ -12,3 +12,4 @@
 ### Changed
 
 - `c3d.deviceid` stays the same between a headset's 2D browser window and its immersive pages. The first id computed for an origin is kept in `localStorage` and reused. A browser that reported one id keeps it; one that reported several settles on the first one computed after the update. See "Device id" in the README.
+- Once an id is stored, it is ready almost immediately after construction. An app that calls `setDeviceName()` or sets `deviceId` after an asynchronous step now overrides the device id in the session id, where a slower fingerprint used to replace it. `c3d.deviceid` is not affected.

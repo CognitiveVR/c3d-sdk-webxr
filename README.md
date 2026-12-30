@@ -97,8 +97,8 @@ c3d.setDeviceProperty('AppEngineVersion', '1.0.0');
 
 In a browser, the SDK identifies the device with a [FingerprintJS](https://github.com/fingerprintjs/fingerprintjs) fingerprint and sends it as `c3d.deviceid`. The first id computed for an origin is kept in `localStorage` under `c3d.deviceid` and reused, so a headset reports the same id from its 2D browser window and from immersive pages.
 
-- The id is per browser and origin. A device gets a new fingerprint when the user clears site data, uses private browsing, or the browser expires or blocks storage.
-- `c3d.deviceid.confidence` is FingerprintJS's own score, from 0 to 1, from when the id was computed. Headsets and Android devices score 0.4. Two devices of the same model can share a fingerprint, so treat device counts from WebXR sessions as approximate.
+- The id is per browser and origin. When site data is cleared or expires, or storage is blocked, the SDK computes the fingerprint again, which can give the same id or a different one. Clearing site data is therefore not a reliable way to reset a device's id.
+- `c3d.deviceid.confidence` is FingerprintJS's own score, from 0 to 1, from when the id was computed. It depends on the platform: Android browsers, including the Quest browser, score 0.4. Two devices of the same model can share a fingerprint, so treat device counts from WebXR sessions as approximate.
 - If your app needs consent before it stores data on the device, get it before you construct `C3D`.
 
 ### Clips
