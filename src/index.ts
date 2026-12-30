@@ -11,7 +11,7 @@ import HMDOrientationTracker, { OrientationData } from './utils/HMDOrientation';
 import Profiler from './utils/Profiler';
 import ControllerTracker from './utils/ControllerTracker';
 import ControllerInputTracker from './utils/ControllerInputTracker';
-import FingerprintJS from '@fingerprintjs/fingerprintjs';
+import { resolveDeviceIdentity } from './utils/deviceId';
 import BoundaryTracker from './utils/BoundaryTracker';
 import { Settings, SceneConfig } from './config';
 
@@ -112,7 +112,7 @@ class C3D {
     this.renderer = renderer; 
     this.boundaryTracker = new BoundaryTracker(self);
 
-    // Initialize FingerprintJS in the background
+    // Resolve the device id in the background
     if (isBrowser) {
         this.deviceIdPromise = this.initializeDeviceId();
     }
@@ -201,12 +201,11 @@ class C3D {
 
   private async initializeDeviceId(): Promise<void> {
     try {
-        const fp = await FingerprintJS.load();
-        const result = await fp.get();
-        
-        this.core.setDeviceId = result.visitorId;
-        this.setSessionProperty("c3d.deviceid", result.visitorId); 
-        this.setSessionProperty("c3d.deviceid.confidence", result.confidence.score);
+        const { deviceId, confidence } = await resolveDeviceIdentity();
+
+        this.core.setDeviceId = deviceId;
+        this.setSessionProperty("c3d.deviceid", deviceId);
+        this.setSessionProperty("c3d.deviceid.confidence", confidence);
     } catch (error) {
         console.warn('FingerprintJS failed:', error);
     }

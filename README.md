@@ -93,6 +93,14 @@ c3d.setDeviceProperty('AppEngine', 'YourEngineName');
 c3d.setDeviceProperty('AppEngineVersion', '1.0.0');
 ```
 
+### Device id
+
+In a browser, the SDK identifies the device with a [FingerprintJS](https://github.com/fingerprintjs/fingerprintjs) fingerprint and sends it as `c3d.deviceid`. The first id computed for an origin is kept in `localStorage` under `c3d.deviceid` and reused, so a headset reports the same id from its 2D browser window and from immersive pages.
+
+- The id is per browser and origin. A device gets a new fingerprint when the user clears site data, uses private browsing, or the browser expires or blocks storage.
+- `c3d.deviceid.confidence` is FingerprintJS's own score, from 0 to 1, from when the id was computed. Headsets and Android devices score 0.4. Two devices of the same model can share a fingerprint, so treat device counts from WebXR sessions as approximate.
+- If your app needs consent before it stores data on the device, get it before you construct `C3D`.
+
 ### Clips
 
 A clip is a named, tagged time range in a session, such as one attempt at a task. Clips show up in Session Replay, in clip queries and through the Clips API, marked as sent by the SDK. Start a clip and end it later, or send a finished one in one call:
